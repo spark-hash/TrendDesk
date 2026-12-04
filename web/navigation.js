@@ -7,8 +7,13 @@
     ['fundamental',['stock','个股研究','fundamental']],
     ['longterm',['stock','个股研究','longterm']],
     ['research',['stock','个股研究']],
+    ['stock-turns',['stock','个股研究']],
+    ['market-top',['news','宏观与新闻']],
+    ['market-trend',['news','宏观与新闻']],
     ['macro-section',['news','宏观与新闻']],
+    ['market-sentiment',['news','宏观与新闻']],
     ['macro-bubble',['news','宏观与新闻']],
+    ['macro-bottom',['news','宏观与新闻']],
     ['financialjuice',['news','宏观与新闻']],
     ['events-section',['events','信号与回测']],
     ['study-journal',['events','信号与回测']],
@@ -25,10 +30,15 @@
       !(id==='study-journal' && $('journal-scope').value==='current');
   }
   function show(){
-    const target=location.hash.slice(1);
+    let target=location.hash.slice(1);
+    if(target==='market-top'||target==='macro-bottom'){
+      target='market-trend';history.replaceState(null,'','#market-trend');
+    }
     const id=routes.has(target)?target:'market';
     const [area,title,study]=routes.get(id);
-    const view=study?'studies':id==='macro-bubble'?'macro-section':id;
+    const macroPane={'macro-section':'all','macro-bottom':'bottom','macro-bubble':'bubble'}[id];
+    const turnView=id==='stock-turns'||id==='market-top';
+    const view=study?'studies':turnView?'turns':macroPane?'macro-section':id;
     for(const el of document.querySelectorAll('[data-view]'))el.hidden=el.dataset.view!==view;
     $('view-tools').hidden=!['stock','news','events'].includes(area);
     syncTickerControl();
@@ -42,7 +52,11 @@
     $('view-title').textContent=subsection||title;
     document.title=[subsection,title,'TrendDesk'].filter(Boolean).join(' · ');
     if(study)window.openStudySection(study);
-    if(view==='macro-section')window.openMacro(id==='macro-bubble'?'bubble':'all');
+    window.syncNavSymbol?.();
+    if(turnView)window.syncTurns();
+    if(id==='market-trend')window.openMarketTrend();
+    if(id==='market-sentiment'||id==='macro-section')window.loadSentiment();
+    if(macroPane)window.openMacro(macroPane);
     if(id==='study-journal')window.openJournal();
     if(id==='backtest-section')window.openBacktests();
     if(id==='financialjuice'&&!$('fj-frame').hasAttribute('src'))$('fj-frame').src=$('fj-frame').dataset.src;
@@ -51,14 +65,16 @@
   }
   let optionsKey='';
   window.syncNavSymbol=()=>{
+    window.syncTurns();
     if(!state)return;
-    const stocks=[...new Set([...state.watchlist,'SPY','QQQ',selected])];
+    const minute=location.hash==='#intraday';
+    const stocks=[...new Set([...state.watchlist.filter(s=>minute||!s.startsWith('.')),'SPY','QQQ',selected])];
     const signature=stocks.join(',');
     if(signature!==optionsKey){
-      $('view-symbol').replaceChildren(...stocks.map(s=>new Option(s,s)));
+      $('view-symbol').replaceChildren(...stocks.map(s=>new Option(indexEtfs[s]?s+' · '+indexLabels[indexEtfs[s]][0]:s,s)));
       optionsKey=signature;
     }
-    $('view-symbol').value=selected;
+    $('view-symbol').value=(minute&&activeIndex())||selected;
   };
   $('view-symbol').onchange=e=>{
     selectSymbol(e.target.value);

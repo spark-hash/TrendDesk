@@ -20,18 +20,20 @@ function studyGrade(id,metric,data,section){
       const sign=Math.sign(minute.hist);
       return direction(sign*(Math.sign(minute.dif)===sign?2:1),'DIF 与 DEA 的差值决定方向；DIF 同处零轴相应一侧时加深一级');
     }
-    if(id==='rsi'&&Number.isFinite(minute.rsi)){
-      const n=minute.rsi;
-      return grade(n>=70?2:n>55?1:n<=30?-2:n<45?-1:0,
-        n>=70?'强动量 · 超买区':n>55?'动量偏多':n<=30?'弱动量 · 超卖区':n<45?'动量偏空':'动量中性','RSI 以 45–55 为中性区，70 / 30 为动量极值观察线');
+    if(id==='rsi'&&Number.isFinite(metric.value)){
+      const n=metric.value,lower=metric.oversold;
+      return grade(n>70?2:n>55?1:n<lower?-2:n<45?-1:0,
+        n>70?'强动量 · 超买区':n>55?'动量偏多':n<lower?'弱动量 · 超卖区':n<45?'动量偏空':'动量中性',metric.title+' 以 45–55 为中性区，低于 '+lower+' 为超卖，高于 70 为超买');
     }
   }
   if(s.includes('突破回落'))return grade(0,'突破失效',s);
+  if(s==='已确认后收回颈线内')return grade(0,'突破后回落至形态内',s);
   if(s.includes('收盘越过颈线'))return direction(id.startsWith('bottom')?3:-3,s+' · '+metric.title);
   if(s.includes('候选'))return grade(0,'待确认',s);
-  if(/上升通道|趋势内突破|趋势内回踩转强|向上突破/.test(s))return direction(2,s);
+  if(/上升通道|趋势内突破|趋势内从上方回踩转强|趋势内重新站上均线|趋势内跳空重上均线|趋势内跳空跌破后收回|趋势内均线附近走强|向上突破/.test(s))return direction(2,s);
   if(/下降通道|向下跌破/.test(s))return direction(-2,s);
   if(/^[上下]破/.test(s))return direction((s.startsWith('上')?1:-1)*(s.includes('5 分钟确认')?3:1),s);
+  if(s==='顶底背离同时确认')return grade(0,'多空分歧',s);
   if(/底背离|阳线|趋势成立/.test(s))return direction(1,s);
   if(/顶背离|阴线/.test(s))return direction(-1,s);
   if(/^ma\d+$/.test(id)&&Number.isFinite(data.candles?.at(-1)?.close)&&section==='structure'){
@@ -53,6 +55,12 @@ function macroGrade(m){
   return grade(-Math.sign(m.change),name+(m.change>0?'上行':m.change<0?'下行':'持平'),'与上一期比较；颜色表示此项压力变化');
 }
 function headlineGrade(title){
+  if(/\?|\b(?:not|never|avoid(?:s|ed)?|avert(?:s|ed)?|den(?:y|ies|ied)|no)\b|n['’]t\b/i.test(title))
+    return grade(0,'方向未明','含否定或疑问，需核对上下文');
+  if(/\b(?:inflation|yields?|jobless claims|unemployment|oil prices?)\s+(?:rall(?:y|ies)|surge[sd]?|gain[sed]*|soar[sed]*|rebound[sed]*)\b/i.test(title))
+    return grade(0,'方向未明','标题描述其他资产或经济指标，股票影响待判断');
+  if(/\b(?:stocks?|shares?|equities|S&P 500|Nasdaq)\b[^.;!?]*?\b(?:bounce[sd]? back|rebound(?:s|ed)?)\s+(?:after|following)\s+(?:(?:a|the|sharp|recent|steep)\s+)*sell[ -]?off\b/i.test(title))
+    return grade(1,'标题偏多','股票当前反弹，抛售发生在此前');
   const up=title.match(/\b(rall(?:y|ies|ied)|surge[sd]?|soar[sed]*|record highs?|rebounds?|gains?|bullish)\b/gi)||[];
   const down=title.match(/\b(crash(?:es|ed)?|plunges?|sell[ -]?offs?|rout|tumbles?|slumps?|bearish)\b/gi)||[];
   if(/\?|\b(not|never|avoid|avert|deny|denies)\b/i.test(title)||Boolean(up.length)===Boolean(down.length))

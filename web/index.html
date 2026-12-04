@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>TrendDesk · 美股趋势工作台</title><link rel="icon" href="/static/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css"></head>
+<html lang="zh-CN" data-build="__WORKBENCH_BUILD__">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>TrendDesk · 美股趋势工作台</title><link rel="icon" href="/static/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/style.css?v=1.9.1"><script src="/static/theme.js"></script><link rel="stylesheet" href="/static/theme.css"></head>
 <body>
 <aside class="rail">
 <a class="brand" href="#market" aria-label="TrendDesk 行情看板"><span class="brand-mark">T↗</span> TrendDesk</a>
@@ -11,51 +11,111 @@
 <div class="rail-bottom"><button id="ai-settings" disabled>AI 接入与用量</button><button id="settings-button">行情与提醒设置</button><button type="button" id="about-button" aria-haspopup="dialog" aria-controls="about-dialog">关于</button></div>
 </aside>
 <div class="workspace">
-<header class="topbar"><div><div class="eyebrow" id="view-area">美股趋势工作台</div><h1 id="view-title">行情看板</h1></div><div class="header-actions"><span id="clock" class="clock"></span><button id="mode-toggle" class="button subtle">查看演示</button><button id="connection-button" class="connection"><span class="dot"></span><span id="connection-label">正在连接</span></button></div></header>
+<header class="topbar"><div><div class="eyebrow" id="view-area">美股趋势工作台</div><h1 id="view-title">行情看板</h1></div><div class="header-actions"><span id="clock" class="clock"></span><label class="theme-picker">主题<select id="theme-choice"><option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option></select></label><button id="mode-toggle" class="button subtle">查看演示</button><button id="connection-button" class="connection"><span class="dot"></span><span id="connection-label">正在连接</span></button></div></header>
 <div id="status-banner" class="status-banner"><span id="status-text">正在读取本地服务…</span><button id="reconnect" class="text-button">重新连接 ↻</button></div>
 <main>
 <div id="view-tools" hidden>
 <label id="ticker-control" hidden>当前股票 <select id="view-symbol"></select></label>
-<nav id="stock-links" aria-label="个股研究栏目" hidden><a href="#studies">多周期技术</a><a href="#intraday">日内分时</a><a href="#research">短线条件与 AI</a><a href="#fundamental">基本面</a><a href="#longterm">长线时机</a></nav>
-<nav id="news-links" aria-label="宏观新闻栏目" hidden><a href="#macro-section">宏观数据与要闻</a><a href="#macro-bubble">AI 泡沫指数</a><a href="#financialjuice">FinancialJuice 快讯</a></nav>
+<nav id="stock-links" aria-label="个股研究栏目" hidden><a href="#studies">多周期技术</a><a href="#stock-turns">个股见顶与见底</a><a href="#intraday">日内分时</a><a href="#research">短线条件与 AI</a><a href="#fundamental">基本面</a><a href="#longterm">长线时机</a></nav>
+<nav id="news-links" aria-label="宏观新闻栏目" hidden><a href="#macro-section">宏观数据与要闻</a><a href="#market-sentiment">市场情绪与波动</a><a href="#market-trend">市场趋势分析</a><a href="#macro-bubble">AI 泡沫指数</a><a href="#financialjuice">FinancialJuice 快讯</a></nav>
 <nav id="journal-links" aria-label="记录与复盘" hidden><a href="#events-section">交易提醒</a><a href="#study-journal">研究信号复盘</a><a href="#backtest-section">策略回测</a></nav>
 </div>
 <section class="overview" id="market" data-view="market"><div class="overview-title"><h2>美股市场概览</h2><span id="market-label" class="muted">读取交易日历…</span></div><button class="market-card" id="benchmark-spy" data-symbol="SPY"></button><button class="market-card" id="benchmark-qqq" data-symbol="QQQ"></button><div class="session-card"><span class="eyebrow">MONITOR STATUS</span><div id="monitor-count">—<small> / 50 自选股</small></div><div id="monitor-status" class="muted">等待连接行情服务</div></div></section>
 <section class="workbench" data-view="market">
-<aside class="watch-panel panel"><div class="panel-head"><h2>自选股 <span id="watch-count" class="count">0</span></h2><button id="add-button" class="icon-button" aria-label="添加自选股">＋</button></div><div class="watch-controls"><input id="search" type="search" placeholder="搜索股票代码" aria-label="搜索自选股"><select id="sort" aria-label="自选股排序"><option value="default">我的排序</option><option value="distance">接近触发</option><option value="strength">相对强弱</option></select></div><div class="list-label"><span>股票 / 趋势</span><span>价格 / 涨跌</span></div><div id="watchlist" class="watchlist"></div><div class="watch-foot"><span class="dot"></span>常规时段 · USD <button id="remove-watch" class="text-button" hidden>移除当前自选</button></div></aside>
-<section class="chart-panel panel"><div class="stock-heading"><div><div class="stock-symbol" id="stock-symbol">NVDA <span>NASDAQ</span></div><div id="stock-name" class="muted">等待行情</div></div><div class="stock-value"><div id="stock-price">—</div><span id="stock-change" class="muted">暂无报价</span></div></div><div class="chart-toolbar"><div class="segments" id="timeframes"><button data-tf="1M">月线</button><button data-tf="1W">周线</button><button data-tf="1D" class="active">日线</button><button data-tf="4h">4 小时</button><button data-tf="60m">1 小时</button><button data-tf="30m">30 分钟</button><button data-tf="15m">15 分钟</button><button data-tf="5m">5 分钟</button></div><div class="legend"><span class="ma20" title="近 20 根收盘均价，观察较快趋势；日线约一个交易月">━ MA20</span><span class="ma50" title="近 50 根收盘均价，观察较慢趋势；日线规则同时比较 MA50 与 5 根前的位置">━ MA50</span><label class="chart-line-toggle" title="显示或隐藏通道、支撑阻力和平台线"><input type="checkbox" id="market-lines" checked>本周期划线</label><label class="chart-line-toggle" title="显示当前视野内优先级最高和离价最近的跨周期参考区"><input id="market-cross" type="checkbox" checked>跨周期位</label><button id="chart-reset" title="回到最新 K 线及默认缩放" class="text-button">重置</button></div></div><div id="chart-info" class="chart-info">开 —　高 —　低 —　收 —</div><div id="chart" class="chart" role="img" aria-label="股票蜡烛图，滚轮缩放，左右拖动查看历史或未来留白"></div><div class="chart-footer"><span id="chart-source">等待 moomoo 数据</span><span>滚轮缩放 · 向左拖动留白 · 美东时间</span></div><section class="point-score" id="market-point" hidden><div class="point-toolbar"><button type="button" data-pick aria-pressed="false">选点评分</button><button type="button" data-latest hidden>回到最新分钟</button><small>开启后点选已收盘的位置，也可直接在图上右键评分</small></div><div data-result aria-live="polite"></div><div data-answer aria-live="polite"></div></section><div class="trend-strip" id="trend-strip"></div><div class="stock-actions"><a href="#intraday">日内分时 ↗</a><a href="#studies">技术研究 ↗</a></div></section>
+<aside class="watch-panel panel"><div class="panel-head"><h2>自选股 <span id="watch-count" class="count">0</span></h2><button id="add-button" class="icon-button" aria-label="添加自选股">＋</button></div><div class="watch-controls"><input id="search" type="search" placeholder="搜索股票代码" aria-label="搜索自选股"><select id="sort" aria-label="自选股排序"><option value="default">我的排序</option><option value="distance">接近触发</option><option value="strength">相对强弱</option></select></div><div class="list-label"><span>股票 / 趋势</span><span>价格 / 涨跌</span></div><div id="watchlist" class="watchlist"></div><small class="watch-scroll-hint">左右滑动查看更多自选股</small><div class="watch-foot"><span class="dot"></span>常规时段 · USD <button id="remove-watch" class="text-button" hidden>移除当前自选</button></div></aside>
+<section class="chart-panel panel"><div class="stock-heading"><div><div class="stock-symbol" id="stock-symbol">NVDA <span>NASDAQ</span></div><div id="stock-name" class="muted">等待行情</div></div><div class="stock-value"><div id="stock-price">—</div><span id="stock-change" class="muted">暂无报价</span></div></div><section id="index-equivalent" class="index-equivalent" hidden><small id="index-points-detail" class="muted"></small></section><div class="chart-toolbar"><div class="segments" id="timeframes"><button data-tf="1M">月线</button><button data-tf="1W">周线</button><button data-tf="1D" class="active">日线</button><button data-tf="4h">4 小时</button><button data-tf="60m">1 小时</button><button data-tf="30m">30 分钟</button><button data-tf="15m">15 分钟</button><button data-tf="5m">5 分钟</button></div><div class="legend"><span class="ma20" title="近 20 根收盘均价，观察较快趋势；日线约一个交易月">━ MA20</span><span class="ma50" title="近 50 根收盘均价，观察较慢趋势；日线规则同时比较 MA50 与 5 根前的位置">━ MA50</span><label class="chart-line-toggle" title="显示或隐藏通道、支撑阻力和平台线"><input type="checkbox" id="market-lines" checked>本周期划线</label><label class="chart-line-toggle" title="显示当前视野内优先级最高和离价最近的跨周期参考区"><input id="market-cross" type="checkbox" checked>跨周期位</label><label hidden title="从指数估算的周线、日线和小时线识别支撑与阻力"><input id="market-index-cross" type="checkbox">指数跨周期关键位</label><label hidden title="根据对应指数最近 5、20 次公布的日收盘点位绘制参考区间"><input id="market-index-levels" type="checkbox">指数 5 / 20 日收盘区间</label><label hidden><input id="market-index-compare" type="checkbox">并排看指数</label><select id="market-index-benchmark" aria-label="参考指数" hidden><option value="VOO">标普 500</option><option value="QQQ">纳指 100</option><option value="ONEQ">纳斯达克综合</option></select><button id="chart-reset" title="回到最新 K 线及默认缩放" class="text-button">重置</button></div></div><div class="strength-filters" id="market-strengths"></div><div id="market-index-cross-info" class="index-band" hidden></div><div id="market-index-band" class="index-band" hidden></div><div id="market-volume" class="session-volume" hidden></div><div id="chart-info" class="chart-info">开 —　高 —　低 —　收 —</div><div class="compare-layout"><div id="chart" class="chart" role="img" aria-label="股票蜡烛图，滚轮缩放，左右拖动查看历史或未来留白"></div><aside class="index-compare" id="market-compare-pane" hidden aria-label="指数对照图"></aside></div><div class="chart-footer"><span id="chart-source">等待 moomoo 数据</span><span>滚轮缩放 · 向左拖动留白 · 美东时间</span></div><section class="point-score" id="market-point" hidden><div class="point-toolbar"><button type="button" data-pick aria-pressed="false">选点评分</button><button type="button" data-latest hidden>回到最新分钟</button><small>开启后点选已收盘的位置，也可直接在图上右键评分</small></div><div data-result aria-live="polite"></div><div data-answer aria-live="polite"></div></section><div class="trend-strip" id="trend-strip"></div><div class="stock-actions"><a href="#intraday">日内分时 ↗</a><a href="#studies">技术研究 ↗</a></div></section>
 <aside class="insight-panel panel"><div class="panel-head"><h2>交易观察</h2><span class="pill">做多</span></div><div class="insight-content"><span class="eyebrow">TREND & SETUP</span><h3 id="setup-title">等待行情接入</h3><p id="setup-reason" class="muted">连接 OpenD 后，自动分析多周期趋势。</p><div id="data-warning" class="data-warning"></div><section id="entry-panel" class="entry-panel" aria-labelledby="entry-title">
-<h4 id="entry-title">短线做多 · 开仓评分</h4><div id="entry-summary"></div>
-<details id="entry-details"><summary>逐项得分与依据</summary><div id="entry-factors"></div></details>
-<div class="ai-controls"><select id="entry-profile" aria-label="评分 AI 模式"><option value="routine">快速解读</option><option value="deep">深入分析</option></select><button id="entry-analyze" class="button" disabled>AI 解读评分</button></div>
-<p id="entry-answer" role="status"></p></section><div class="levels" id="levels"></div><div class="rule-heading"><h4>入场条件</h4><button id="rules-button" class="text-button">规则说明 ↗</button></div><div id="conditions" class="conditions"></div><div class="position-box"><div class="rule-heading"><h4>我的持仓计划</h4><button id="position-button" class="text-button">编辑 ＋</button></div><div id="position-info" class="muted">录入持仓，启用保护价和目标价提醒。</div></div></div></aside>
+<h4 id="entry-title">多周期做多评分</h4><div id="entry-summary"></div>
+<div id="entry-evidence"></div>
+<details id="entry-details"><summary>逐项得分与依据</summary><div id="entry-factors"></div>
+
+<a class="text-button" href="/static/review-1.14.2.html#scores" target="_blank" rel="noreferrer">13:00 评分分段回测 ↗</a></details>
+<div class="ai-controls"><select id="entry-profile" aria-label="评分 AI 模式"><option value="routine">快速解读</option><option value="deep">深入分析</option></select><button id="entry-analyze" class="button" disabled>AI 解读多周期评分</button></div>
+<div id="entry-answer" aria-live="polite"></div></section><div class="levels" id="levels"></div><div class="rule-heading"><h4>入场条件</h4><button id="rules-button" class="text-button">规则说明 ↗</button></div><div id="conditions" class="conditions"></div><div class="position-box"><div class="rule-heading"><h4>我的持仓计划</h4><button id="position-button" class="text-button">编辑 ＋</button></div><div id="position-info" class="muted">录入持仓，启用保护价和目标价提醒。</div></div></div></aside>
 </section>
 <section class="panel macro-panel" id="studies" data-view="studies" hidden>
-<div class="panel-head"><h2 id="study-heading">个股研究</h2><div class="ai-controls"><label>AI 模式 <select id="study-profile"><option value="routine">快速解读</option><option value="deep">深入分析</option></select></label><a id="study-journal-link" href="#study-journal" class="text-button" hidden>查看该股同周期信号复盘 ↗</a><button id="study-refresh" class="text-button">刷新研究 ↻</button></div></div>
+<div class="panel-head"><h2 id="study-heading">个股研究</h2><button id="minute-actions-toggle" type="button" class="text-button" aria-controls="study-actions" aria-expanded="false">AI、复盘与刷新</button><div id="study-actions" class="ai-controls"><label>AI 模式 <select id="study-profile"><option value="routine">快速解读</option><option value="deep">深入分析</option></select></label><a id="study-journal-link" href="#study-journal" class="text-button" hidden>查看该股同周期信号复盘 ↗</a><button id="study-refresh" class="text-button">刷新研究 ↻</button></div></div>
 <div class="macro-body"><div class="study-navigation">
 <div id="study-tf-label">K 线周期 <div class="segments" id="study-periods" role="group" aria-label="K 线周期"><button type="button" data-period="1M">月线</button><button type="button" data-period="1W">周线</button><button type="button" data-period="1D">日线</button><button type="button" data-period="4h">4 小时</button><button type="button" data-period="60m">1 小时</button><button type="button" data-period="30m">30 分钟</button><button type="button" data-period="15m">15 分钟</button><button type="button" data-period="5m">5 分钟</button></div></div></div>
 <p id="study-status" role="status" class="muted small"></p>
+<div id="minute-tools">
+<details id="study-options" open><summary>图层与均线</summary>
 <div class="chart-layers" id="study-layers" hidden>
-<label title="周期优先，悬停查看重合周期、触点和价差"><input id="study-cross" type="checkbox" checked>跨周期位</label><label title="显示或隐藏技术结构线"><input id="technical-lines" type="checkbox" checked>显示划线</label>
-<label title="按最近 30 至 60 根连续分钟线拟合"><input id="minute-channel" type="checkbox" checked>趋势通道</label>
+<label title="周期优先，悬停查看重合周期、触点和价差"><input id="study-cross" type="checkbox" checked>跨周期位</label><label title="显示或隐藏技术结构线"><input id="technical-lines" type="checkbox" checked>本周期划线</label>
+<label hidden title="从指数估算的周线、日线和小时线识别支撑与阻力"><input id="minute-index-cross" type="checkbox">指数跨周期关键位</label><label hidden title="根据对应指数最近 5、20 次公布的日收盘点位绘制参考区间"><input id="minute-index-levels" type="checkbox">指数 5 / 20 日收盘区间</label><label hidden><input id="minute-index-compare" type="checkbox">并排看指数</label><select id="minute-index-benchmark" aria-label="参考指数" hidden><option value="VOO">标普 500</option><option value="QQQ">纳指 100</option><option value="ONEQ">纳斯达克综合</option></select><label title="按最近 30 至 60 根连续分钟线拟合"><input id="minute-channel" type="checkbox" checked>趋势通道</label>
+<label title="昨收为上一交易日收盘；开盘区间在首 15 分钟数据完整后画出"><input id="minute-references" type="checkbox" checked>昨收 / 开盘区间</label>
 <label title="阴影为平台范围，竖虚线为首次确认位置"><input id="minute-boxes" type="checkbox" checked>平台区间</label>
-<label title="悬停或点按标记查看当时的触发依据"><input id="minute-marks" type="checkbox" checked>事件标记</label>
+<label title="悬停或点按标记查看当时的触发依据"><input id="minute-marks" type="checkbox" checked>事件标记（紫：形成，金：初破，绿：确认，红：回落）</label>
 </div>
-<div id="plot-tools" hidden><button type="button" data-zoom="in" aria-label="放大图表">＋</button><button type="button" data-zoom="out" aria-label="缩小图表">−</button><button type="button" data-zoom="reset">重置</button><small>滚轮缩放 · 拖动平移 · 双击复位</small></div><div id="study-price" hidden><div class="legend"><span class="ma20">━ MA20</span><span class="ma50">━ MA50</span></div><div id="study-price-info" class="chart-info"></div><div class="chart" id="study-candles" role="img" aria-label="个股研究 K 线与成交量"></div></div><div id="study-chart"></div><section class="point-score" id="study-point" hidden><div class="point-toolbar"><button type="button" data-pick aria-pressed="false">选点评分</button><button type="button" data-latest hidden>回到最新分钟</button><small>开启后点选已收盘的位置，也可直接在图上右键评分</small></div><div data-result aria-live="polite"></div><div data-answer aria-live="polite"></div></section><div id="minute-events"></div>
+<div class="strength-filters" id="study-strengths" hidden></div>
+<div id="minute-averages"></div></details>
+<span id="minute-session-slot" hidden></span>
+<label class="minute-only minute-subplots"><input type="checkbox" id="minute-subplots">MACD / RSI 副图</label>
+<label class="minute-only rsi-option">RSI 周期 <select id="minute-rsi-period"><option value="6">6</option><option value="14">14</option></select></label>
+<label class="minute-only rsi-option" title="用于图表和 AI 解读。常规盘开仓评分另用 RSI(14)。">超卖线 <select id="minute-oversold"><option value="30">30</option><option value="20">20（严格）</option></select></label>
+<div id="plot-tools" hidden><button type="button" data-zoom="in" aria-label="放大图表">＋</button><button type="button" data-zoom="out" aria-label="缩小图表">−</button><button type="button" data-zoom="reset">重置</button><small>滚轮缩放 · 拖动平移 · 双击复位</small></div></div>
+<div id="study-price" hidden><div class="legend"><span class="ma20">━ MA20</span><span class="ma50">━ MA50</span></div><div id="study-price-info" class="chart-info"></div><div class="compare-layout"><div class="chart" id="study-candles" role="img" aria-label="个股研究 K 线与成交量"></div><aside class="index-compare" id="study-compare-pane" hidden aria-label="指数对照图"></aside></div></div><div id="minute-index-cross-info" class="index-band" hidden></div><div id="minute-index-band" class="index-band" hidden></div><div class="compare-layout"><div id="study-chart"></div><aside class="index-compare" id="minute-compare-pane" hidden aria-label="指数对照图"></aside></div>
+<div class="minute-analysis"><section class="point-score" id="study-point" hidden><div class="point-toolbar"><button type="button" data-pick aria-pressed="false">选点评分</button><button type="button" data-latest hidden>回到最新分钟</button><small>开启后点选已收盘的位置，也可直接在图上右键评分</small></div><div data-result aria-live="polite"></div><div data-answer aria-live="polite"></div></section>
+<div id="minute-volume" class="session-volume" hidden></div></div>
+<div id="minute-events"></div>
+<section id="session-studies" hidden>
+  <div class="rule-heading"><h3>分时指标分析</h3><label>指标时段 <select id="session-study-select"><option value="all">自动跟随</option><option value="overnight">夜盘</option><option value="pre">盘前</option><option value="regular">常规盘</option><option value="post">盘后</option></select></label></div>
+  <p id="session-study-status"></p><div id="session-study-cards"></div><div id="session-study-answer" aria-live="polite"></div>
+</section>
 <div id="study-section-action"></div><div id="study-cards"></div><div id="study-answer" aria-live="polite"></div></div></section>
+<section class="panel macro-panel" data-view="market-trend" id="market-trend" hidden>
+<div class="panel-head"><h2>市场趋势分析</h2><button class="text-button" id="mt-refresh">刷新市场数据 ↻</button></div>
+<div class="macro-body"><p id="mt-status" role="status" class="muted small"></p><div id="mt-reading"></div>
+<details id="mt-archive"><summary>历史预警记录</summary><div id="mt-events"></div><button class="text-button" id="mt-more">加载更多</button></details>
+<details id="mt-study"><summary>历史回测与逐年样本外验证</summary><div id="mt-replay"></div><a class="text-button" href="/static/review-1.14.2.html" target="_blank" rel="noreferrer">查看功能验收与回测结果 ↗</a></details>
+<div class="ai-controls"><label>分析模式 <select id="mt-profile"><option value="routine">快速解读</option><option value="deep">深入分析</option></select></label><button id="mt-ai" class="button" disabled>AI 综合解读</button></div>
+<div id="mt-answer" aria-live="polite"></div></div></section>
+<section class="panel macro-panel" id="turns-panel" data-view="turns" hidden>
+<div class="panel-head"><h2 id="turns-title">日线见顶与见底</h2><button id="turns-refresh" class="text-button">刷新评分 ↻</button></div>
+<div class="macro-body"><p id="turns-date" role="status" class="muted small"></p><div id="turns-readings"></div>
+<details><summary>评分方法</summary><p id="turns-method"></p></details><p><a class="text-button" href="/static/bottom-scenario-validation.html" target="_blank" rel="noreferrer">六类场景与下影评分对照 ↗</a>　<a class="text-button" href="/static/turn-warning-replay.html" target="_blank" rel="noreferrer">预警能提前多久？查看分期回测 ↗</a>　<a class="text-button" href="/static/turn-replay.html" target="_blank" rel="noreferrer">原趋势确认与大盘模型回测 ↗</a></p>
+<div class="ai-controls"><label>分析模式 <select id="turns-profile"><option value="routine">快速解读</option><option value="deep">深入分析</option></select></label><button class="button" id="turns-ai" disabled>AI 解读当前证据</button></div>
+<div id="turns-answer" aria-live="polite"></div></div></section>
 <section class="panel macro-panel" id="macro-section" data-view="macro-section" hidden><div class="panel-head"><h2 id="macro-heading">美股宏观环境</h2><button id="macro-refresh" class="text-button">刷新数据 ↻</button></div>
 <div class="macro-body"><div id="macro-status" class="muted small" role="status">正在读取公开数据…</div>
+<p data-macro-pane="all"><a href="#market-sentiment"><strong>市场情绪与波动 ↗</strong></a>　<span id="sentiment-summary" class="muted">正在比较大盘、科技和半导体的波动压力…</span></p>
+<section data-macro-pane="all" aria-labelledby="difficulty-title"><h3 id="difficulty-title">美股做多难度</h3>
+<p class="muted small" id="difficulty-date" role="status">正在读取最近收盘数据…</p>
+<div id="difficulty-cards"></div>
+<details class="difficulty-method"><summary>评分与历史百分位怎么算？</summary>
+<p>以标普 500 为观察范围。SPY 从期初前一收盘起的最大收盘回撤占 40%，未站上 50 日均线的成分股平均占比占 35%，平均 VIX 占 25%。三项各自与历史相比，加权得到 0–100 分。分数越高，说明做多大盘时面对的回撤、个股弱势或波动压力越大。</p>
+<p>按美东自然周、月、季和年分别比较。如果当前是本月第 8 个交易日，每个历史月也只取前 8 个交易日。历史百分位按综合分重新排名，同分计一半。样本须有完整价格和至少九成交易日的广度、VIX 读数，广度缺报最多沿用一日。少于 10 个可比时期时暂不评级。</p></details></section>
 <div data-macro-pane="all"><h3 id="macro-sentiment">市场风险情绪</h3><p class="muted small">VIX 衡量标普 500 未来约 30 天的隐含波动率，高收益债利差反映信用风险溢价。分别与此前 252 个有效日值比较，第 80 百分位及以上标为偏高，第 20 百分位及以下标为偏低。</p>
 <div id="macro-cards"></div>
-<a class="text-button" href="#macro-bubble" id="bubble-shortcut">查看 AI 泡沫指数 ↗</a></div>
+<a class="text-button" href="#macro-bubble" id="bubble-shortcut">查看 AI 泡沫指数 ↗</a>　<a class="text-button" href="#market-trend">市场趋势分析 ↗</a></div>
+<section data-macro-pane="bottom" hidden id="macro-bottom"><div id="bottom-reading" aria-live="polite">正在读取 SPY 日线与风险指标…</div></section>
 <section data-macro-pane="bubble" hidden id="macro-bubble" aria-labelledby="bubble-title"><div class="rule-heading"><h3 id="bubble-title">AI 泡沫指数</h3><a class="text-button" href="https://aibubblemonitor.com/methodology" target="_blank" rel="noreferrer">编制方法 ↗</a></div><div id="bubble-reading" aria-live="polite">正在读取指数…</div></section>
 <div class="rule-heading"><h4 id="macro-ai-heading">宏观 AI 解读</h4><div class="ai-controls"><label>分析模式 <select id="macro-profile"><option value="routine">快速解读</option><option value="deep">深入分析</option></select></label><button type="button" id="macro-analyze" class="button primary">分析宏观环境</button><button type="button" id="bubble-analyze" class="button">单独解读泡沫指数</button></div></div>
 <p id="macro-ai-status" class="muted small" role="status">使用「AI 接入」中对应的模型和推理强度，点击后分析当前指标和新闻标题。</p>
 <div id="macro-ai-output" aria-live="polite" style="white-space:pre-wrap"></div>
 <section data-macro-pane="all" id="release-calendar"><div class="rule-heading"><h3>宏观数据发布日历</h3><small>未来 45 天 · 美东时间 · 重要性为工作台分级</small></div><div id="calendar-list" role="status">正在读取官方日程…</div></section>
-<div data-macro-pane="all"><div class="rule-heading"><h4>政策公告与市场新闻</h4><a class="text-button" href="#financialjuice">FinancialJuice 快讯 ↗</a></div><p class="muted small">标题倾向按英文关键词判定，悬停可见命中依据。翻译使用快速 AI 模型。</p><div id="macro-news"></div></div></div></section>
+<div data-macro-pane="all"><div class="rule-heading"><h4>政策公告与市场新闻</h4><div><button type="button" class="button" id="translate-news" aria-pressed="false" title="自动批量翻译已加载及新增标题">译为中文</button> <a class="text-button" href="#financialjuice">FinancialJuice 快讯 ↗</a></div></div><p class="muted small">每 30 秒检查 RSS · 标题倾向按英文原文判断</p><p id="translation-status" class="muted small" role="status"></p><button type="button" id="translation-retry" class="text-button" hidden>重试翻译</button><div id="macro-news"></div></div></div></section>
+<section class="panel macro-panel" id="market-sentiment" data-view="market-sentiment" hidden>
+<div class="panel-head"><h2>市场情绪与波动</h2><button id="sentiment-refresh" class="text-button">刷新数据 ↻</button></div>
+<div class="macro-body"><div id="sentiment-status" class="muted small" role="status">正在读取已发布的数据…</div>
+<div class="rule-heading"><h3>AI 解读市场压力</h3><div class="ai-controls"><label>分析模式 <select id="sentiment-profile"><option value="routine">快速解读</option><option value="deep">深入分析</option></select></label><button type="button" class="button primary" id="sentiment-analyze" disabled>解读市场压力</button></div></div>
+<div id="sentiment-answer" aria-live="polite"></div>
+<div class="rule-heading"><h3>美股波动预期</h3><label>历史百分位窗口 <select id="sentiment-window"><option value="1y">近一年</option><option value="3y">近三年</option><option value="all">全部可用历史</option></select></label></div>
+<div id="sentiment-vol" class="sentiment-grid"></div><h3>市场情绪</h3><div id="sentiment-mood" class="sentiment-grid mood-grid"></div>
+<section id="vol-comparison" aria-label="同日波动压力对比"></section>
+<details><summary>历史百分位怎么算？</summary><p>将读数与该日期之前的有效日值比较，低于它的样本计 1，相同的计一半。美股一年取 252 个交易日，加密一年取 365 个自然日。缺少完整窗口时显示样本不足。全部历史至少需要 30 个先前日值。</p>
+<p>恐慌与贪婪读数越低越恐慌，波动率越高表示期权市场预期波动越大。连续极端期数按每一天当时的近一年百分位统计（最低或最高一成）。CNN 如有盘中读数，会同时标明暂估百分位和最近日值。</p></details></div></section>
 <section class="panel macro-panel" id="financialjuice" data-view="financialjuice" hidden>
 <div class="panel-head"><h2>FinancialJuice 快讯</h2><a class="text-button" href="https://www.financialjuice.com/" target="_blank" rel="noreferrer">打开官网 ↗</a></div>
+<div class="fj-extension-info">
+<div class="fj-install-actions"><button type="button" class="button" id="fj-open-extension" aria-controls="fj-install" hidden>安装浏览器扩展</button><button type="button" class="button" id="fj-bulk" aria-pressed="false" disabled>全部译为中文</button><p id="fj-extension-state" class="muted small" role="status">正在检测浏览器扩展…</p></div>
+<div class="fj-install-actions"><span id="fj-bulk-status" role="status" class="muted small"></span><button type="button" id="fj-bulk-retry" class="text-button" hidden>重试翻译</button></div>
+<details id="fj-install" hidden><summary>安装步骤与网站权限</summary>
+<p>在 Edge 地址栏输入 <code>edge://extensions</code>，或在 Chrome 输入 <code>chrome://extensions</code>。开启开发人员模式，选择「加载已解压的扩展程序」，选取刚打开的文件夹。如果已经加载过此目录，点扩展卡片上的重新加载，再刷新工作台。</p>
+<p>扩展在 <code>feed.financialjuice.com</code> 的快讯组件里运行。若浏览器在本机页面提示「无法读取和更改网站数据」，请看上方连接状态。若一直未收到响应，先确认组件已加载，并在扩展详情中允许访问快讯域名。</p>
+<p id="fj-folder-status" role="status"></p>
+<div class="fj-folder-path" hidden><input id="fj-folder-path" aria-label="扩展文件夹路径" readonly><button type="button" class="button" id="fj-copy-folder">复制路径</button></div>
+</details></div>
 <div class="fj-layout">
 <div><iframe id="fj-frame" title="FinancialJuice 官方新闻组件" loading="lazy" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="origin" data-src="https://feed.financialjuice.com/widgets/headlines.aspx?wtype=NEWS&amp;mode=Dark&amp;container=financialjuice-news-widget-container&amp;width=100%25&amp;height=440px&amp;backC=1e222d&amp;fontC=b2b5be"></iframe>
 <p class="muted small">组件空白或提示访问受限时，可点「打开官网」阅读，再在解读框输入问题。</p></div>
@@ -63,14 +123,14 @@
 <textarea id="fj-text" rows="5" maxlength="1200" required placeholder="选中快讯后点浮动按钮，或在这里粘贴、输入问题"></textarea>
 <div class="ai-controls"><select id="fj-profile" aria-label="新闻分析模式"><option value="routine">快速解读</option><option value="deep">深入分析</option></select><button class="button" type="submit" id="fj-translate" disabled>译为中文</button><button class="button primary" type="submit" id="fj-submit" disabled>解读所选文字</button><button class="button" type="submit" id="fj-research" title="使用所选模型联网核实，会产生 API 检索费用" disabled>AI 联网分析</button></div>
 <p class="muted small" id="fj-status" role="status"></p><div id="fj-result" aria-live="polite"></div>
-<details><summary>启用选中文字的浮动按钮</summary><p class="muted small">在 Chrome 或 Edge 扩展管理页打开开发者模式，选择「加载已解压的扩展程序」，选择项目内的 financialjuice-extension 文件夹，然后刷新工作台。</p></details></form>
+</form>
 </div></section>
 <section class="research panel" id="research" data-view="research" hidden>
 <div class="panel-head"><h2 id="research-symbol">技术指标</h2><span class="muted" id="research-time"></span><a class="text-button" href="#backtest-section">查看策略回测 ↗</a></div>
 <div class="research-grid"><div class="research-facts"><div id="research-context"></div><div class="segments" id="research-tabs"><button type="button" class="active" data-rule="顺势突破">顺势突破</button><button type="button" data-rule="回调转强">回调转强</button><button type="button" data-rule="接近突破位">接近突破位</button></div><label class="muted small">单项条件 AI <select id="condition-profile"><option value="routine">快速解读</option><option value="deep">深入分析</option></select></label><div id="research-checks"></div><div id="condition-answer" aria-live="polite" style="white-space:pre-wrap"></div></div>
 <div class="research-ai"><div class="rule-heading"><h2>AI 行情解读</h2><button id="research-ai-settings" class="text-button" disabled>模型与用量 ↗</button></div>
 <p id="ai-status" class="muted">正在读取接入状态…</p><div class="ai-controls"><button id="ai-request" class="button primary" disabled>盘中快速解读</button><button type="button" id="ai-deep" class="button" disabled>深入分析当前股票</button><label class="check-label"><input id="ai-auto" type="checkbox" disabled>盘中新 15 分钟 K 线自动解读</label></div>
-<p id="ai-meta" class="muted small"></p><div id="ai-output" aria-live="polite"></div><details class="ai-receipt" id="ai-receipt" hidden><summary>调用凭据</summary><pre></pre></details><div id="ai-deep-meta" class="muted small"></div><div id="ai-deep-output" aria-live="polite"></div><details class="ai-receipt" id="ai-deep-receipt" hidden><summary>调用凭据</summary><pre></pre></details></div></div></section>
+<div id="ai-output" aria-live="polite"></div><div id="ai-deep-output" aria-live="polite"></div></div></div></section>
 <dialog id="ai-dialog"><form id="ai-form"><div class="dialog-head"><h2>AI 接入与用量</h2><button type="button" class="close-dialog icon-button" aria-label="关闭">×</button></div>
 <fieldset class="ai-profile"><legend>盘中快速解读与自动提醒</legend><label>模型<select id="ai-model-select"></select></label><label hidden>自定义模型 ID<input id="ai-model" maxlength="100"></label><label>推理强度<select id="ai-model-effort"></select></label></fieldset>
 <fieldset class="ai-profile"><legend>单股深入分析</legend><label>模型<select id="ai-deep-model-select"></select></label><label hidden>自定义模型 ID<input id="ai-deep-model" maxlength="100"></label><label>推理强度<select id="ai-deep-model-effort"></select></label></fieldset>
@@ -112,22 +172,48 @@
 <dialog id="about-dialog" aria-labelledby="about-title">
 <div class="dialog-head"><h2 id="about-title">关于 TrendDesk</h2><button type="button" class="close-dialog icon-button" aria-label="关闭">×</button></div>
 <p>当前运行版本　<strong id="about-version" role="status"></strong></p>
+<p><a href="/static/logic-replay.html" target="_blank" rel="noreferrer">查看均线、开仓提醒与成交修复复测 ↗</a></p>
+<p><a href="/static/review-1.14.2.html" target="_blank" rel="noreferrer">查看功能验收与回测结果 ↗</a></p>
 </dialog>
-<dialog id="add-dialog"><form id="add-form"><div class="dialog-head"><h2>添加美股</h2><button type="button" class="close-dialog icon-button" aria-label="关闭">×</button></div><p class="muted">输入美股或美股 ETF 代码。连接后会验证数据是否可用。</p><label>股票代码<input id="new-symbol" placeholder="例如 AAPL、NVDA" maxlength="15" required autocomplete="off"></label><button class="button primary" type="submit">加入自选</button></form></dialog>
+<dialog id="add-dialog"><form id="add-form"><div class="dialog-head"><h2>添加美股</h2><button type="button" class="close-dialog icon-button" aria-label="关闭">×</button></div><p class="muted">可输入股票或 ETF 代码。输入 .SPX（也可用 .SPY）、.NDX、.IXIC，会分别新增独立指数条目，由 VOO、QQQ、ONEQ 估算点位。ETF 自选仍单独保留。</p><label>股票代码<input id="new-symbol" placeholder="例如 AAPL、NVDA" maxlength="15" required autocomplete="off"></label><button class="button primary" type="submit">加入自选</button></form></dialog>
 <dialog id="settings-dialog"><form id="settings-form"><div class="dialog-head"><h2>行情与提醒设置</h2><button type="button" class="close-dialog icon-button" aria-label="关闭">×</button></div><label>OpenD 本机端口<input id="setting-port" type="number" min="1024" max="65535" required></label><label>放量确认倍数<input id="setting-volume" type="number" min="1" max="5" step="0.1" required></label><label>接近突破位阈值（%）<input id="setting-near" type="number" min="0.1" max="3" step="0.1" required></label><label class="check-label"><input id="setting-notifications" type="checkbox">启用 Windows 桌面提醒</label><p class="muted small">后台和 OpenD 运行时，即使关闭网页也继续监控。Windows 通知显示受系统通知设置影响。</p><button class="button primary" type="submit">保存设置</button></form></dialog>
 <dialog id="position-dialog"><form id="position-form"><div class="dialog-head"><h2 id="position-title">持仓计划</h2><button type="button" class="close-dialog icon-button" aria-label="关闭">×</button></div><p class="muted">手动记录做多持仓。保存保护价或目标价后启用相应提醒。</p><div class="form-grid"><label>持有数量<input id="position-quantity" type="number" min="0.000001" step="any" required></label><label>成本（USD）<input id="position-cost" type="number" min="0.000001" step="any" required></label><label>保护价（可选）<input id="position-stop" type="number" min="0.000001" step="any"></label><label>目标价（可选）<input id="position-target" type="number" min="0.000001" step="any"></label></div><div class="dialog-actions"><button class="button danger" type="button" id="delete-position">移除持仓</button><button class="button primary" type="submit">保存计划</button></div></form></dialog>
 <dialog id="rules-dialog"><div class="dialog-head"><h2>信号规则 · v1.0</h2><button type="button" class="close-dialog icon-button" aria-label="关闭">×</button></div><div class="rules-copy"><h3>顺势突破</h3><p>日线价格 > MA20 > MA50，MA50 上行；小时线不处于下降趋势。15 分钟收盘突破触发前 20 根小时 K 线的最高价，成交量达到前 20 根 15 分钟 K 线均量的设定倍数，偏离突破位不超过 0.75 ATR。</p><h3>回调转强</h3><p>满足相同的趋势与成交量条件；前 6 根 15 分钟 K 线触及小时 MA20 ± 0.25 小时 ATR 区域，未跌破小时区间下沿，最新收盘突破前 3 根 15 分钟 K 线高点且回到小时 MA20 上方。</p><h3>提醒与数据</h3><p>正式入场提醒只使用常规时段的已收盘 K 线；收市后保留 2 分钟确认最后一根 K 线。报价超过 120 秒、历史未同步或断线时暂停新信号。重连不补发过时入场提醒。保护价与目标价基于新鲜报价触发，修改计划后重新启用。</p><p>图表为前复权行情；2R 是根据参考保护位计算的风险倍数目标，不是预测价格。成交量倍数未做日内季节性校正。可在历史回测页对这两类入场信号进行同区间比较。</p></div></dialog>
 <dialog id="event-dialog"><div class="dialog-head"><h2>信号详情</h2><button type="button" class="close-dialog icon-button" aria-label="关闭">×</button></div><div id="event-detail" class="rules-copy"></div><a id="event-study" class="text-button" href="#research" hidden>查看该股当前条件</a></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="/static/daily-averages.js" defer></script>
+<script src="/static/average-panel.js" defer></script>
 <script src="/static/price-chart.js" defer></script>
-<script src="/static/app.js" defer></script>
-<script src="/static/grades.js" defer></script>
+<script src="/static/ai-reading.js" defer></script>
+<script src="/static/intraday-view.js" defer></script>
+<script src="/static/index-comparison.js" defer></script><script src="/static/index-reference.js" defer></script><script src="/static/app.js" defer></script>
+<script src="/static/grades.js?v=1.14.2" defer></script>
 <script src="/static/point-score.js" defer></script>
 <script src="/static/studies.js" defer></script>
-<script src="/static/macro.js" defer></script>
-<script src="/static/news.js" defer></script>
+<script src="/static/headlines.js?v=1.9.3" defer></script>
+<script src="/static/macro.js?v=1.12.0" defer></script>
+<script src="/static/sentiment.js" defer></script>
+<script src="/static/news.js?v=1.9.3" defer></script>
 <script src="/static/research.js" defer></script>
 <script src="/static/backtest.js" defer></script>
 <script src="/static/journal.js" defer></script>
-<script src="/static/navigation.js" defer></script>
+<script src="/static/turns.js?v=1.13.1" defer></script>
+<script src="/static/market-trend.js?v=1.14.1" defer></script>
+<section id="extended-panel" class="extended-panel" hidden>
+  <label class="chart-line-toggle"><input type="checkbox" id="extended-enabled"><span class="extended-full-label">主图接续扩展时段（分时与日内 K 线）</span><span class="minute-only">盘前 / 盘后 / 夜盘</span></label>
+  <div id="extended-body" hidden>
+    <div class="extended-tools"><span class="session-key overnight">夜盘</span><span class="session-key pre">盘前</span><span class="session-key regular">常规盘</span><span class="session-key post">盘后</span><small>美东时间 · 日线仅含常规盘</small>
+      <label>交易日（美东） <input type="date" id="extended-date" title="留空跟随最近交易日"></label>
+      <button type="button" class="text-button" id="extended-latest">最近交易日</button>
+      <label>主图时段 <select id="extended-filter"><option value="all">全部时段</option><option value="overnight">常规盘＋夜盘</option><option value="pre">常规盘＋盘前</option><option value="regular">仅常规盘</option><option value="post">常规盘＋盘后</option></select></label>
+    </div>
+    <details><summary>时段数据与 AI 解读</summary><p id="extended-status" class="muted small" role="status"></p><div id="extended-sessions"></div>
+    <small>末根暂价随行情更新。时段统计与 AI 使用已收盘五分钟线，开仓评分和提醒沿用常规盘。</small>
+    <div class="extended-tools"><label>AI 模式 <select id="extended-profile"><option value="routine">快速解读</option><option value="deep">深入分析</option></select></label><button id="extended-ai" class="button">AI 解读所选时段</button></div>
+    <div id="extended-answer" aria-live="polite"></div></details>
+  </div>
+</section>
+<script src="/static/navigation.js?v=1.14.0" defer></script>
+<script src="/static/extended-hours.js" defer></script>
+<script src="/static/page-update.js" defer></script>
 </body></html>

@@ -8,8 +8,9 @@ from .market import now_utc, ET, parse_time, bounds, MINUTES, month_end
 
 TIMEFRAMES = {'1D':'K_DAY', '60m':'K_60M', '15m':'K_15M'}
 
-def normalize_bars(records, timeframe='1D'):
+def normalize_bars(records, timeframe='1D', *, all_sessions=False):
     output = []
+    observed = now_utc().astimezone(ET) if timeframe=='1D' else None
     for r in records:
         try:
             bar = {key:float(r[key]) for key in ('open','high','low','close','volume')}
@@ -18,9 +19,13 @@ def normalize_bars(records, timeframe='1D'):
             if bar['high'] < max(bar['open'],bar['close'],bar['low']) or bar['low'] > min(bar['open'],bar['close']):
                 continue
             stamp = parse_time(r['time_key'])
+            if observed and stamp.date()==observed.date():
+                bar['observed_at']=observed.isoformat()
             # OpenD minute time_key is the bar END, including the short final hour.
             # Internally every intraday bar uses the START of the exchange-aligned bin.
-            if timeframe == '1M':
+            if all_sessions:
+                stamp = stamp.astimezone(ET) - timedelta(minutes=MINUTES[timeframe])
+            elif timeframe == '1M':
                 last = month_end(stamp.year,stamp.month)
                 stamp = stamp.replace(day=last.day)
             elif timeframe != '1D':
@@ -107,7 +112,7 @@ class MoomooProvider:
         if ret == mm.RET_OK:
             self.subscribed.discard(symbol)
 
-    def history(self, symbol, tf, start=None, end=None, cancelled=None):
+    def history(self, symbol, tf, start=None, end=None, cancelled=None, *, all_sessions=False, adjusted=True):
         mm = self.mm
         start = start or (now_utc().astimezone(ET)-timedelta(days={'1D':500,'60m':170,'15m':35}[tf])).date().isoformat()
         end = end or now_utc().astimezone(ET).date().isoformat()
@@ -119,10 +124,10 @@ class MoomooProvider:
             self.last_request = time.monotonic()
             ktype = (TIMEFRAMES | {'1m':'K_1M','5m':'K_5M','1M':'K_MON'})[tf]
             ret, data, page = self.ctx.request_history_kline('US.'+symbol,start=start,end=end,ktype=getattr(mm.KLType,ktype),
-                    autype=mm.AuType.QFQ,max_count=1000,page_req_key=page,session=mm.Session.RTH)
+                    autype=mm.AuType.QFQ if adjusted else mm.AuType.NONE,max_count=1000,page_req_key=page,session=mm.Session.ALL if all_sessions else mm.Session.RTH)
             if ret != mm.RET_OK:
                 raise RuntimeError(str(data)[:300])
-            result.extend(normalize_bars(data.to_dict('records'),tf))
+            result.extend(normalize_bars(data.to_dict('records'),tf,all_sessions=all_sessions))
             if page is None:
                 return result
         raise RuntimeError('历史分页超过上限，未将不完整数据用于分析')

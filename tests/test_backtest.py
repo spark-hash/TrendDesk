@@ -17,6 +17,13 @@ def bars(prices):
 def signal(b,stop=95):
     return {b['time']:{'stop':stop,'signal_time':bar_end(b,'15m').isoformat(),'signal_price':b['close'],'detail':'fixture'}}
 
+@pytest.mark.parametrize('opening',[100,99.98])
+@pytest.mark.parametrize('slip',[0,5])
+def test_invalid_open_skipped_before_slippage(opening,slip):
+    rows=bars([102,opening,102])
+    result=simulate('AAPL',rows,signal(rows[0],100),PARAMS|{'slippage_bps':slip},10000)
+    assert result['skipped']['invalid_stop']==1 and result['final']==10000 and not result['trades']
+
 def test_next_bar_entry_and_cost_accounting():
     candles=bars([100,105,107])
     params=PARAMS|{'fee_bps':10,'slippage_bps':20}

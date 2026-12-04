@@ -17,7 +17,8 @@ KINDS={'channel':'通道','platform':'平台','top2':'双顶','bottom2':'双底'
        'macd_div':'MACD 背离','rsi_div':'RSI 背离','timing':'长线时机',
        **{'minute_'+k:'分时'+v for k,v in STAGES.items()}}
 ACTIVE={'上升通道','下降通道','向上突破','向下跌破','收盘越过颈线','阳线','阴线','出现',
-        '顶背离','底背离','趋势内突破','趋势内回踩转强'}
+        '顶背离','底背离','顶底背离同时确认','趋势内突破','趋势内从上方回踩转强','趋势内重新站上均线',
+        '趋势内跳空重上均线','趋势内跳空跌破后收回','趋势内均线附近走强'}
 log=logging.getLogger(__name__)
 
 
@@ -161,6 +162,8 @@ class StudyJournal:
             errors=[]
             now=now_utc()
             for code in self.store.watchlist():
+                if code.startswith('.'):
+                    continue
                 if self.stop.is_set(): return
                 try:
                     frames=closed_frames(lambda tf:self.store.bars(code,tf),now)

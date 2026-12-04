@@ -16,9 +16,10 @@
     return new URLSearchParams({code:$('journal-scope').value==='current'?selected:'',
       tf:$('journal-tf').value,kind:$('journal-kind').value,horizon:$('journal-horizon').value}).toString();
   }
+  const statusLabel=s=>s==='趋势内回踩转强'?'均线附近转强（旧口径，未区分来向）':s;
   function evidence(row){
     const facts=row.evidence.facts.map(f=>'<p>'+esc(f)+'</p>').join('');
-    return '<details><summary>'+esc(row.evidence.title)+' · '+esc(row.evidence.status)+'</summary>'+
+    return '<details><summary>'+esc(row.evidence.title)+' · '+esc(statusLabel(row.evidence.status))+'</summary>'+
       facts+'<p>实际写入 '+esc(date(row.recorded))+' ET</p></details>';
   }
   async function load(){
@@ -44,7 +45,7 @@
           s.mature?number(100*s.returned/s.mature,1)+'%':'—',s.kind==='minute_confirmed'?pct(s.wait_move):'—']))+'</div>':'';
       $('journal-status').textContent='真实行情 · '+total+' 条确认记录 · '+mature+' 条已走满窗口 · '+data.status;
       $('journal-groups').innerHTML=total?table(['指标 / 状态','周期','已走满 / 总数','平均涨跌','平均最大下探','最深下探'],
-        data.groups.map(g=>[esc(data.kinds[g.kind])+' · '+esc(g.status),periods[g.tf],g.mature+' / '+g.total,
+        data.groups.map(g=>[esc(data.kinds[g.kind])+' · '+esc(statusLabel(g.status)),periods[g.tf],g.mature+' / '+g.total,
           pct(g.mean_return),decline(g.mean_mae),decline(g.worst_mae)])):'当前筛选条件下暂无记录。';
       $('journal-samples').innerHTML=data.latest.length?table(['确认时间 ET','股票','周期','信号与依据','确认价','窗口涨跌','最大下探'],
         data.latest.map(r=>[esc(date(r.confirmed)),esc(r.symbol),periods[r.tf],evidence(r),number(r.price),

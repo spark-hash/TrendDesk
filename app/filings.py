@@ -31,7 +31,7 @@ def annual_cards(data,today):
     row=values['revenue'][latest]
     revenue=row['val']
     def basis(entry):
-        return f"财年 {entry['start']} 至 {entry['end']}，10-K 披露 {entry['filed']} · SEC EDGAR。"
+        return f"财年 {entry['start']} 至 {entry['end']}，{entry['form']} 披露 {entry['filed']} · SEC EDGAR。"
     cards={'revenue':card('年度营收',f'{revenue/1e9:,.2f} 十亿美元',basis(row))}
     if len(periods)>1:
         prev=values['revenue'][periods[-2]]
@@ -51,9 +51,9 @@ def annual_cards(data,today):
     return cards
 
 
-def financials(store,code,now):
+def financials(store,code,now,*,as_of=None):
     if code in ('SPY','QQQ'): return {},None
-    key='sec_financials_v2_'+code
+    key='sec_financials_v2_'+code+('_'+as_of.isoformat() if as_of else '')
     cached=store.get(key,{})
     if cached and datetime.fromisoformat(cached['next'])>now:
         return cached['cards'],cached.get('note')
@@ -70,7 +70,7 @@ def financials(store,code,now):
             cik=tickers['items'][code.replace('.','-')]
         response=httpx.get(f'https://data.sec.gov/api/xbrl/companyfacts/CIK{int(cik):010d}.json',headers=HEADERS,timeout=8)
         response.raise_for_status()
-        cards=annual_cards(response.json(),now.date().isoformat())
+        cards=annual_cards(response.json(),(as_of or now.date()).isoformat())
         note=None if cards else '暂无可比的美元 US GAAP 年报'
         delay=timedelta(hours=12)
     except (httpx.HTTPError,ValueError,KeyError,TypeError):

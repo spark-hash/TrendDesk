@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 from app.macro import Macro, analysis_context, bubble_index, indicator, headlines, risk_summary
 from app.bubble import breakdown
 
+NEUTRAL_BRIEF = '方向：中性\n对象：美股大盘\n事件：公告称利率维持在 4%。\n理由：缺少市场预期，无法判断这次决定是否构成意外。'
+
 
 def test_bubble_detail_uses_one_vintage_and_distinguishes_levels_from_change():
     reading={'date':'2026-11-25','value':63}
@@ -67,6 +69,56 @@ def test_news_only_recent_original_source():
     assert len(headlines('fed',feed,now))==1
 
 
+def test_news_scroll_retains_rotated_headlines_and_stable_cursor(tmp_path,monkeypatch):
+    from datetime import timedelta
+    from app.store import Store
+    from app import macro
+    store=Store(tmp_path/'news.db')
+    env=Macro(store)
+    now=datetime(2026,11,26,tzinfo=timezone.utc)
+    monkeypatch.setattr(macro,'now_utc',lambda:now)
+    items=[dict(url=f'https://www.federalreserve.gov/{i:02}',title=f'Title {i}',published=now.isoformat()) for i in range(14)]
+    calls=[]
+    def fetch(code,t):
+        calls.append(code)
+        return list(items) if code=='fed' else []
+    monkeypatch.setattr(env,'fetch',fetch)
+    first=env.news_page('fed')
+    assert len(first['items'])==8 and first['next']
+    original=set(n['url'] for n in items)
+    items[:]=[dict(items[0],url='https://www.federalreserve.gov/new',title='New')]
+    now+=timedelta(seconds=31)
+    second=env.news_page('fed',first['next'])
+    assert second['next'] is None and {n['url'] for n in first['items']+second['items']}==original
+    assert env.news_page('fed')['items'][0]['title']=='New'
+    assert sorted(calls)==['fed','fed','markets','markets']
+
+
+def test_title_batch_only_translates_missing_titles(tmp_path,monkeypatch):
+    from app.store import Store
+    from app.advisor import Advisor
+    monkeypatch.setenv('OPENAI_API_KEY','test-only')
+    store=Store(tmp_path/'titles.db')
+    def story(t):return {'title':t,'url':'https://example.com/'+t,'published':'2026-11-26'}
+    store.save_news({'fed':[story(t) for t in ('old','new')]},'2026-01')
+    store.save_translations({'old':'旧闻'})
+    def reply(url,json,**kw):
+        assert json['model']=='gpt-6-luna' and json['reasoning']=={'effort':'none'}
+        assert 'old' not in json['input'] and json['input'].count('new')==1
+        return httpx.Response(200,request=httpx.Request('POST',url),json={'status':'completed','output':[
+            {'type':'message','content':[{'type':'output_text','text':'{"0":"新闻"}'}]}]})
+    monkeypatch.setattr(httpx,'post',reply)
+    body={'titles':['old','new','new']}
+    result=Advisor(store).advise(body,scope='headline_translation')
+    assert result['translations']=={'old':'旧闻','new':'新闻'} and not result['cached']
+    assert Advisor(store).advise(body,scope='headline_translation')['cached']
+    store.save_news({'fed':[story('new')|{'title':'revised'}]},'2026-01')
+    assert not store.news_translations(['revised'])
+    # Widget paragraphs have no RSS article record and must survive reopening the workbench.
+    store.save_translations({'Widget paragraph':'快讯正文'})
+    assert Store(tmp_path/'titles.db').news_translations(['Widget paragraph'])=={'Widget paragraph':'快讯正文'}
+
+
 def test_failed_refresh_retains_previous_observation(tmp_path,monkeypatch):
     from app.store import Store
     from app import macro
@@ -104,7 +156,8 @@ def test_macro_analysis_uses_selected_profile_and_fresh_evidence(tmp_path, monke
         return httpx.Response(200, request=httpx.Request('POST',url), json={
             'status':'completed', 'model':payload['model'], 'reasoning':payload.get('reasoning'),
             'usage':{'total_tokens':17},
-            'output':[{'type':'message','content':[{'type':'output_text','text':'观察信用利差变化。'}]}],
+            'output':[{'type':'message','content':[{'type':'output_text','text':
+                NEUTRAL_BRIEF if 'excerpt' in json.loads(payload['input']) else '观察信用利差变化。'}]}],
         })
     monkeypatch.setattr(httpx,'post',respond)
     with TestClient(create_app(store,run_worker=False)) as client:
@@ -131,6 +184,7 @@ def test_macro_analysis_uses_selected_profile_and_fresh_evidence(tmp_path, monke
         assert client.post(news_url,json={'text':'market news'}).status_code==403
         story=client.post(news_url,headers=headers,json={'text':'  Example headline  '}).json()
         assert story['profile']=='deep' and story['receipt']['returned_effort']=='high'
+        assert story['brief']['direction']=='中性' and story['brief']['target']=='美股大盘'
         assert json.loads(calls[-1]['input'])=={'excerpt':'Example headline'}
         assert '单条消息' in calls[-1]['instructions']
         assert client.post(news_url,headers=headers,json={'text':'Example headline'}).json()['cached']
@@ -139,7 +193,7 @@ def test_macro_analysis_uses_selected_profile_and_fresh_evidence(tmp_path, monke
         environment['indicators'].append({'code':'AIBI','title':'AI 泡沫指数','value':63,'stale':False})
         assert client.post(url+'&focus=bubble',headers=headers).status_code==200
         focused=json.loads(calls[-1]['input'])
-        assert [m['code'] for m in focused['indicators']]==['AIBI'] and not focused['headlines']
+        assert [m['code'] for m in focused['indicators']]==['AIBI'] and focused['headlines'][0]['title']=='政策更新'
 
 def test_news_translation_has_its_own_prompt_and_cache(tmp_path,monkeypatch):
     from app.main import create_app
@@ -151,7 +205,8 @@ def test_news_translation_has_its_own_prompt_and_cache(tmp_path,monkeypatch):
         prompts.append(payload['instructions'])
         return httpx.Response(200,request=httpx.Request('POST',url),json={
             'status':'completed','model':payload['model'],'usage':{'total_tokens':8},
-            'output':[{'type':'message','content':[{'type':'output_text','text':'利率维持在 4%。'}]}]})
+            'output':[{'type':'message','content':[{'type':'output_text','text':
+                NEUTRAL_BRIEF if 'excerpt' in json.loads(payload['input']) else '利率维持在 4%。'}]}]})
     monkeypatch.setattr(httpx,'post',reply)
     with TestClient(create_app(Store(tmp_path/'translate.db'),run_worker=False),headers={'X-TrendDesk':'local'}) as client:
         body={'text':'Rates stay at 4%.'}
@@ -162,24 +217,48 @@ def test_news_translation_has_its_own_prompt_and_cache(tmp_path,monkeypatch):
     assert len(prompts)==2 and '只输出译文' in prompts[0] and '只输出译文' not in prompts[1]
 
 
-def test_headline_research_requires_search_and_clickable_evidence(tmp_path,monkeypatch):
+def test_headline_research_uses_citations_or_falls_back_to_original_text(tmp_path,monkeypatch):
     from app.main import create_app
     from app.store import Store
     monkeypatch.setenv('OPENAI_API_KEY','test-only')
-    note={'type':'url_citation','url':'https://www.federalreserve.gov/','title':'Fed','end_index':2}
-    part={'type':'output_text','text':'公告内容','annotations':[note]}
+    note={'type':'url_citation','url':'https://www.federalreserve.gov/','title':'Fed','end_index':NEUTRAL_BRIEF.index('\n理由')}
+    part={'type':'output_text','text':NEUTRAL_BRIEF,'annotations':[note]}
     output=[{'type':'message','content':[part]}]
+    excerpt_calls=[]
+    title='Japanese Leading Indicator Change Rev. Actual -1.5 (Forecast -, Previous -1.6)'
+    japan_brief='方向：中性\n对象：美股大盘\n事件：日本领先指标变动修正值为 -1.5，前值为 -1.6。\n理由：快讯未提供预测值，对美股的直接影响有限。'
     def reply(url,**kwargs):
         payload=kwargs['json']
+        if 'tools' not in payload:
+            excerpt=json.loads(payload['input'])
+            assert list(excerpt)==['excerpt'] and '仅依据' in payload['instructions']
+            excerpt_calls.append(excerpt['excerpt'])
+            brief=japan_brief if excerpt['excerpt']==title else NEUTRAL_BRIEF
+            return httpx.Response(200,request=httpx.Request('POST',url),json={
+                'status':'completed','model':payload['model'],'usage':{'total_tokens':9},
+                'output':[{'type':'message','content':[{'type':'output_text','text':brief}]}]})
         assert payload['tools']==[{'type':'web_search'}] and payload['tool_choice']=='required'
-        assert json.loads(payload['input'])['source']=='美联储公告'
         return httpx.Response(200,request=httpx.Request('POST',url),json={
-            'status':'completed','model':payload['model'],'output':output})
+            'status':'completed','model':payload['model'],'usage':{'total_tokens':7},'output':output})
     monkeypatch.setattr(httpx,'post',reply)
     with TestClient(create_app(Store(tmp_path/'search.db'),run_worker=False),headers={'X-TrendDesk':'local'}) as client:
         def run(): return client.post('/api/news/research',json={'text':'Fed announcement','source':'美联储公告'})
-        assert run().status_code==502
+        assert run().json()['evidence']=='excerpt_after_search'
         output.insert(0,{'type':'web_search_call','status':'completed'})
-        assert run().json()['passages'][0]['citations']==[{'url':note['url'],'title':'Fed','after':2}]
-        note['url']='javascript:void(0)'
+        result=run().json()
+        assert result['evidence']=='web' and result['tokens']['total_tokens']==7
+        assert result['brief']['sources']=={'summary':[{'url':note['url'],'title':'Fed'}],'reason':[],'other':[]}
+        for direction in ('偏多','偏空'):
+            part['text']=NEUTRAL_BRIEF.replace('中性',direction)
+            assert run().json()['brief']['direction']==direction
+        part['text']=NEUTRAL_BRIEF.replace('中性','未知')
         assert run().status_code==502
+        part['text']=NEUTRAL_BRIEF
+        note['url']='javascript:void(0)'
+        assert run().json()['evidence']=='excerpt_after_search'
+        part.update(text='无来源的搜索内容，不应进入最终判断。',annotations=[])
+        result=client.post('/api/news/research',json={'text':title,'source':'FinancialJuice'}).json()
+        assert result['evidence']=='excerpt_after_search' and result['tokens']['total_tokens']==16
+        assert result['brief']['direction']=='中性' and result['brief']['sources']=={'summary':[],'reason':[],'other':[]}
+        assert result['text']==japan_brief and result['passages']==[]
+        assert excerpt_calls==['Fed announcement','Fed announcement',title]

@@ -1,6 +1,6 @@
 """Deterministic, versioned long-only research rules; never executes orders."""
 from statistics import mean
-from .market import completed, is_current, now_utc, bar_end, parse_time
+from .market import completed, continuous, final_snapshot, is_current, now_utc, bar_end, parse_time
 
 RULE_VERSION = 'v1.0'
 
@@ -45,14 +45,21 @@ def analyze_closed(bars, benchmark=None, now=None, settings=None):
               'message': '等待足够的日线、小时线和 15 分钟历史数据', 'bar_time': None}
     if benchmark:
         bench = {b['time'][:10]: b['close'] for b in completed(benchmark, '1D', now)}
-        aligned = [(b['close'], bench[b['time'][:10]]) for b in daily if b['time'][:10] in bench]
-        if len(aligned) >= 21:
-            result['relative_strength'] = ((aligned[-1][0] / aligned[-21][0] - 1) - (aligned[-1][1] / aligned[-21][1] - 1)) * 100
+        window = daily[-21:]
+        if (len(window)==21 and is_current(window,'1D',now) and continuous(window,'1D')
+                and all(bench.get(b['time'][:10],0)>0 for b in window) and window[0]['close']>0):
+            first,last=window[0],window[-1]
+            result['relative_strength'] = 100*(last['close']/first['close']-bench[last['time'][:10]]/bench[first['time'][:10]])
     if len(daily) < 55 or len(hourly) < 55 or len(entry) < 25:
         return result
     # Hourly levels are frozen before the candidate entry candle begins.
     context = [b for b in hourly if bar_end(b, '60m') <= parse_time(entry[-1]['time'])]
-    if len(context) < 20:
+    hourly_window = hourly[max(0,len(context)-55):]
+    latest_entry_missing_context = is_current(entry,'15m',now) and not result['fresh']
+    if (len(context) < 55 or latest_entry_missing_context
+            or not continuous(hourly_window,'60m') or not continuous(entry[-25:],'15m')
+            or not continuous(daily[-55:],'1D') or not all(final_snapshot(b,'1D') for b in daily[-55:])):
+        result.update(fresh=False,message='评分窗口缺少完整日线、小时线或 15 分钟线，等待补齐')
         return result
     current, previous = entry[-1], entry[-2]
     resistance = max(b['high'] for b in context[-20:])

@@ -54,7 +54,11 @@ def market_status(now=None):
             'close': session[1].isoformat() if session else None}
 
 def bar_end(bar, timeframe):
-    start = parse_time(bar['time'])
+    return _bar_end(bar['time'], timeframe)
+
+@lru_cache(maxsize=32768)
+def _bar_end(stamp, timeframe):
+    start = parse_time(stamp)
     session = bounds(start.astimezone(ET).date().isoformat())
     if not session:
         return None
@@ -64,9 +68,31 @@ def bar_end(bar, timeframe):
         return None
     return min(start + timedelta(minutes=MINUTES[timeframe]), session[1])
 
+def final_snapshot(bar, timeframe):
+    observed = bar.get('observed_at')
+    if timeframe != '1D' or not observed:
+        return True
+    end = bar_end(bar,timeframe)
+    return end is not None and parse_time(observed) >= end
+
+@lru_cache(maxsize=65536)
+def adjacent(a, b, tf):
+    left, right = parse_time(a).astimezone(ET), parse_time(b).astimezone(ET)
+    day = left.date().isoformat()
+    if left.date() == right.date():
+        return tf != '1D' and right-left == timedelta(minutes=MINUTES[tf])
+    session = bounds(day)
+    next_session = bounds(right.date().isoformat())
+    if not session or not next_session or calendar().next_session(day).date() != right.date():
+        return False
+    return tf == '1D' or (_bar_end(a,tf) == session[1] and right == next_session[0])
+
+def continuous(rows, tf):
+    return all(adjacent(a['time'],b['time'],tf) for a,b in zip(rows,rows[1:]))
+
 def completed(bars, timeframe, now=None):
     now = now or now_utc()
-    return [b for b in bars if (end := bar_end(b, timeframe)) and end + timedelta(seconds=3) <= now]
+    return [b for b in bars if (end := bar_end(b, timeframe)) and end + timedelta(seconds=3) <= now and final_snapshot(b,timeframe)]
 
 def expected_last_close(timeframe, now=None):
     now = now or now_utc()
@@ -104,4 +130,4 @@ def is_current(bars, timeframe, now=None):
     if not bars:
         return False
     end = bar_end(bars[-1], timeframe)
-    return end is not None and end >= expected_last_close(timeframe, now)
+    return end is not None and end == expected_last_close(timeframe, now) and final_snapshot(bars[-1],timeframe)

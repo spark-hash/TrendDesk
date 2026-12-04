@@ -12,7 +12,7 @@ from .analysis import analyze_closed, RULE_VERSION
 from .market import ET, now_utc, parse_time, calendar, bounds, bar_end
 from .provider import MoomooProvider
 
-MODEL_VERSION='bt-1.1'
+MODEL_VERSION='bt-1.2'
 STRATEGIES={'breakout':'顺势突破','pullback':'回调转强','orb15':'开盘区间突破'}
 
 def orb_warmup_start(start):
@@ -72,7 +72,7 @@ def validate_coverage(frames,start,end):
             raise ValueError(f'{tf} 缺少 {len(missing)}/{len(expected)} 根 K 线（首个缺口 {min(missing)}），未纳入回测')
     return coverage
 
-def build_signals(frames, start, end, settings, cancelled=lambda:False):
+def build_signals(frames, start, end, settings, cancelled=lambda:False, *, on_close=None):
     """Only prefixes available at each simulated bar close enter shared live rules."""
     daily=sorted((b for b in frames['1D'] if bar_end(b,'1D')),key=lambda b:parse_time(b['time']))
     hourly=sorted((b for b in frames['60m'] if bar_end(b,'60m')),key=lambda b:parse_time(b['time']))
@@ -91,6 +91,8 @@ def build_signals(frames, start, end, settings, cancelled=lambda:False):
         snapshot={'1D':daily[max(0,d-220):d], '60m':hourly[max(0,h-80):h], '15m':minutes[max(0,i-60):i+1]}
         # The 3-second live settlement buffer does not alter which closed bars are known.
         result=analyze_closed(snapshot,now=close+timedelta(seconds=3),settings=settings)
+        if on_close is not None:
+            on_close(b, result)
         in_range=start<=b['time'][:10]<=end
         if in_range and result['ready'] and result['fresh']: evaluated+=1
         kinds={s['kind'] for s in result['signals']}
@@ -114,13 +116,14 @@ def exit_on_bar(position, bar, slip):
         return position['target']*(1-slip),'target'
     return None
 
-def simulate(symbol, bars, signals, params, initial):
+def simulate(symbol, bars, signals, params, initial, *, max_volume_share=None):
     cash=initial
     position=None
     pending=None
     trades=[]
     curve=[]
     skipped={'busy':0,'invalid_stop':0,'size':0,'end_of_sample':0}
+    size_caps=0
     fee=params['fee_bps']/10000
     slip=params['slippage_bps']/10000
     risk_pct=params['risk_percent']/100
@@ -129,11 +132,15 @@ def simulate(symbol, bars, signals, params, initial):
         if pending and position is None:
             entry=b['open']*(1+slip)
             risk=entry-pending['stop']
-            if risk<=0 or pending['stop']<=0:
+            if b['open']<=pending['stop'] or pending['stop']<=0:
                 skipped['invalid_stop']+=1
             else:
                 # Fractional adjusted shares make split-adjusted price simulation coherent.
                 size=min(cash*risk_pct/risk,cash/(entry*(1+fee)))
+                if max_volume_share is not None:
+                    cap=bars[index-1]['volume']*max_volume_share
+                    size_caps+=int(size>cap)
+                    size=min(size,cap)
                 size=math.floor(size*1000000)/1000000
                 if size<=0:
                     skipped['size']+=1
@@ -180,7 +187,7 @@ def simulate(symbol, bars, signals, params, initial):
         equity=cash+(position['quantity']*b['close']*(1-fee) if position else 0)
         curve.append({'time':bar_end(b,'15m').isoformat(),'equity':equity})
     return {'symbol':symbol,'initial':initial,'final':cash,'trades':trades,'curve':curve,
-            'signal_count':len(signals),'skipped':skipped}
+            'signal_count':len(signals),'skipped':skipped,'size_caps':size_caps}
 
 def summary(trades, curve, initial):
     wins=sum(t['pnl']>0 for t in trades)

@@ -79,9 +79,10 @@ def geometry(bars):
             price = mean(z['prices'])
             strength = '强' if z['touches']>=3 else '中' if z['touches']==2 else '弱'
             name = f'{title} {rank}'
+            confirmed=bars[z['last']+2]['time']
             cards[f'{key}{rank}'] = card(name,f'{price:.2f} · {strength}',f"独立测试 {z['touches']} 次，最近测试 {bars[z['last']]['time'][:16]} ET。",
                 '两侧各 2 根确认拐点；0.4 ATR 内聚类，触点至少相隔 3 根。强弱按测试次数分级。')
-            lines.append([name,bars[0]['time'],price,bars[-1]['time'],price,
+            lines.append([name,confirmed,price,bars[-1]['time'],price,
                           {'strength':strength,'touches':z['touches']}])
         if not candidates: cards[key]=card(title,'当前价格一侧没有已确认的拐点区域')
     base = bars[-21:-1]
@@ -93,16 +94,16 @@ def geometry(bars):
                            '区间宽度不超过 4 ATR，首尾收盘位移不超过 1 ATR；用最新收盘判断突破。')
     if flat:
         for name,value in [('平台上沿',top),('平台下沿',bottom)]:
-            lines.append([name,base[0]['time'],value,bars[-1]['time'],value])
+            lines.append([name,base[-1]['time'],value,bars[-1]['time'],value])
     # Retain up to two older non-overlapping consolidations in the displayed window.
     boundary=len(bars)-21 if flat else len(bars)-2
     found=0
     while boundary>=20 and found<2:
         window=bars[boundary-20:boundary]
-        unit=atr(window)
+        window_atr=atr(window)
         high=max(b['high'] for b in window)
         low=min(b['low'] for b in window)
-        if unit and high-low<=4*unit and abs(window[-1]['close']-window[0]['close'])<=unit:
+        if window_atr and high-low<=4*window_atr and abs(window[-1]['close']-window[0]['close'])<=window_atr:
             found+=1
             for edge,value in [('上沿',high),('下沿',low)]:
                 lines.append([f'平台历史 {found} {edge}',window[-1]['time'],value,bars[-1]['time'],value])
@@ -124,6 +125,7 @@ def patterns(bars,unit,highs,lows):
             label='未识别'
             evidence=['比较最近已确认的摆动点；同侧峰谷容差 1 ATR，颈线深度至少 1 ATR。']
             ids=indices[-count:]
+            first_confirm=None
             if len(ids)==count and len(bars)-1-ids[-1]<=20 and all(y-x>=3 for x,y in zip(ids,ids[1:])):
                 neck_ids=[min(range(x+1,y),key=troughs.__getitem__) for x,y in zip(ids,ids[1:])]
                 shoulder=min(peaks[ids[0]],peaks[ids[-1]])
@@ -132,9 +134,27 @@ def patterns(bars,unit,highs,lows):
                 slope=(troughs[neck_ids[-1]]-troughs[neck_ids[0]])/(neck_ids[-1]-neck_ids[0]) if count==3 else 0
                 neck=troughs[neck_ids[-1]]+slope*(len(bars)-1-neck_ids[-1])
                 if shape and max(sign*x['close'] for x in bars[ids[-1]+1:])<=max(peaks[i] for i in ids)+unit*0.25:
-                    label='收盘越过颈线' if sign*b['close']<neck else '候选 · 待颈线确认'
+                    def outside(i):
+                        return sign*bars[i]['close'] < troughs[neck_ids[-1]]+slope*(i-neck_ids[-1])
+                    for i in range(ids[-1]+2,len(bars)):
+                        if not outside(i): continue
+                        then=unit if i==len(bars)-1 else atr(bars[:i+1])
+                        if not then: continue
+                        if (abs(peaks[ids[0]]-peaks[ids[-1]])<=then and
+                                shoulder-max(troughs[j] for j in neck_ids)>=then and
+                                (count==2 or peaks[ids[1]]>=max(peaks[ids[0]],peaks[ids[-1]])+then*.6) and
+                                max(sign*x['close'] for x in bars[ids[-1]+1:i+1])<=max(peaks[j] for j in ids)+then*.25):
+                            first_confirm=i
+                            break
+                    label='候选 · 待颈线确认'
+                    if first_confirm is not None:
+                        label='收盘越过颈线'
+                        if not outside(len(bars)-1): label='已确认后收回颈线内'
+                        elif first_confirm<len(bars)-1 and not outside(len(bars)-2): label='再次收盘越过颈线'
                     evidence=[f'拐点价格 '+ ' / '.join(f'{bars[i][field]:.2f}' for i in ids),
                               f'当前颈线 {sign*neck:.2f}，最近拐点 {bars[ids[-1]]["time"][:16]} ET。']
+                    if first_confirm is not None:
+                        evidence.append(f'首次确认于 {bars[first_confirm]["time"][:16]} 所属 K 线收盘。')
             cards[key+str(count)]=card(title,label,*evidence)
             if label!='未识别':
                 turns=sorted([(i,bars[i][field]) for i in ids]+[(i,sign*troughs[i]) for i in neck_ids])
@@ -142,8 +162,9 @@ def patterns(bars,unit,highs,lows):
                     'points':[[bars[i]['time'],price] for i,price in turns],
                     'neck':[[bars[neck_ids[0]]['time'],sign*troughs[neck_ids[0]]],[b['time'],sign*neck]],
                     'pending':label.startswith('候选')}
-            if label=='收盘越过颈线':
+            if first_confirm is not None:
                 cards[key+str(count)]['anchor']=bars[ids[-1]]['time']
+                cards[key+str(count)]['first_confirmation_bar']=bars[first_confirm]['time']
     ao,ac,bo,bc=a['open'],a['close'],b['open'],b['close']
     prev,body=abs(ac-ao),abs(bc-bo)
     inside=min(ao,ac)<min(bo,bc) and max(bo,bc)<max(ao,ac)

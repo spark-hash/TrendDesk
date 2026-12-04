@@ -5,6 +5,18 @@ from app import release_calendar as cal
 from app.store import Store
 
 
+def test_calendar_latest_uid_revision_and_cancel():
+    def feed(*blocks):
+        return 'BEGIN:VCALENDAR\n'+''.join('BEGIN:VEVENT\n'+r+'\nEND:VEVENT\n' for r in blocks)+'END:VCALENDAR'
+    first='UID:x\nSEQUENCE:0\nSUMMARY:Employment Situation\nDTSTART:20260701T123000Z'
+    second='UID:x\nSEQUENCE:2\nSUMMARY:Employment Situation\nDTSTART;TZID=America/Chicago:20260702T073000'
+    cancelled='UID:x\nSEQUENCE:1\nSTATUS:CANCELLED'
+    for order in ((second,cancelled,first),(first,cancelled,second)):
+        rows=cal.parse_feed('BLS',feed(*order))
+        assert [r['at'] for r in rows]==['2026-07-02T08:30:00-04:00']
+    assert cal.parse_feed('BLS',feed(first,cancelled))==[]
+
+
 def test_calendar_folding_timezones_and_fallback(tmp_path, monkeypatch):
     data = """BEGIN:VCALENDAR
 BEGIN:VEVENT

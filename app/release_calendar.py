@@ -3,6 +3,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Lock
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from .market import ET, now_utc
@@ -44,24 +45,42 @@ def event(source, at, title):
 def parse_feed(source, text):
     if 'BEGIN:VCALENDAR' not in text:
         raise ValueError('Missing calendar')
-    rows = {}
+    revisions = {}
     for block in re.findall(r'BEGIN:VEVENT(.*?)END:VEVENT',re.sub(r'\r?\n[ \t]', '', text), re.S):
         fields = {}
+        zone = ET
         for line in block.splitlines():
             key, sep, value = line.partition(':')
             if sep:
-                fields[key.split(';')[0]] = value.strip()
-        if fields.get('STATUS') == 'CANCELLED':
-            continue
+                name,*params = key.split(';')
+                fields[name.upper()] = value.strip()
+                if name.upper()=='DTSTART':
+                    for param in params:
+                        if param.upper().startswith('TZID='):
+                            try: zone = ZoneInfo(param[5:].strip('"'))
+                            except ZoneInfoNotFoundError: zone = None
+        cancelled = fields.get('STATUS','').upper()=='CANCELLED'
+        identity = (fields.get('UID'),fields.get('RECURRENCE-ID','')) if fields.get('UID') else (
+            fields.get('DTSTART'), fields.get('SUMMARY'))
+        sequence = fields.get('SEQUENCE','0')
+        rank = (int(sequence) if sequence.isdigit() else 0,
+                fields.get('LAST-MODIFIED') or fields.get('DTSTAMP',''),cancelled)
+        if identity not in revisions or rank >= revisions[identity][0]:
+            revisions[identity] = (rank,fields,zone)
+    rows = {}
+    for rank,fields,zone in revisions.values():
+        if rank[-1]: continue
         raw = fields.get('DTSTART','')
         if not re.fullmatch(r'\d{8}T\d{6}Z?',raw):
             continue
-        at = datetime.strptime(raw.rstrip('Z'),'%Y%m%dT%H%M%S').replace(tzinfo=timezone.utc if raw.endswith('Z') else ET)
+        tz = timezone.utc if raw.endswith('Z') else zone
+        if tz is None: continue
+        at = datetime.strptime(raw.rstrip('Z'),'%Y%m%dT%H%M%S').replace(tzinfo=tz)
         title = fields.get('SUMMARY','').replace(r'\,',',')
         item = event(source,at,title)
         if item:
             rows[(item['at'],title)] = item
-    if not rows:
+    if not rows and not any(rank[-1] for rank,_,_ in revisions.values()):
         raise ValueError('No recognized releases')
     return list(rows.values())
 

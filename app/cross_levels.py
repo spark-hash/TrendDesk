@@ -1,6 +1,6 @@
 """Rank current structural zones by timeframe first, with proximity kept separately."""
 from .analysis import atr
-from .market import TIME_LABELS, bar_end, expected_last_close
+from .market import TIME_LABELS, bar_end, expected_last_close, parse_time
 
 PERIODS=('5m','15m','30m','60m','4h','1D','1W','1M')
 
@@ -22,11 +22,12 @@ def ranked_zones(frames, studies, now):
             for field,label in [('high','最高'),('low','最低')]:
                 points.append(dict(price=bar[field],tf=tf,rank=rank,name='最近已收盘周期'+label,
                                    strength='周期'+label,touches=0,as_of=end.isoformat()))
-        for name,_,value,_,_,*metadata in studies[tf][1]:
+        for name,start,value,_,_,*metadata in studies[tf][1]:
             if not metadata and not name.startswith('平台'): continue
             meta=metadata[0] if metadata else {}
             points.append(dict(price=value,tf=tf,rank=rank,name=name,strength=meta.get('strength','平台边界'),
-                               touches=meta.get('touches',0),as_of=end.isoformat()))
+                               touches=meta.get('touches',0),as_of=end.isoformat(),
+                               known_from=(bar_end({'time':start},tf) if start else end).isoformat()))
     result=[]
     for side in ('支撑','阻力'):
         candidates=sorted((p for p in points if (p['price']<=price)==(side=='支撑')),key=lambda p:p['price'])
@@ -41,6 +42,7 @@ def ranked_zones(frames, studies, now):
             first,last=group[0]['price'],group[-1]['price']
             ranked.append(dict(side=side,low=first,high=last,price=lead['price'],tf=TIME_LABELS[lead['tf']],
                 strength=lead['strength'],touches=lead['touches'],rank=lead['rank'],as_of=lead['as_of'],
+                known_from=max((p.get('known_from',p['as_of']) for p in group),key=parse_time),
                 periods=[TIME_LABELS[t] for t in periods],distance=(lead['price']/price-1)*100))
         ranked.sort(key=lambda z:(-z['rank'],-len(z['periods']),-z['touches'],abs(z['distance'])))
         nearest=sorted(ranked,key=lambda z:abs(z['distance']))[:2]

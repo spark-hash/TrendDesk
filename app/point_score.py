@@ -17,7 +17,7 @@ def candle_score(frames, cutoff, settings):
     score = entry_score({'analysis':analysis}, {'mode':'replay'})
     if not analysis['fresh']:
         score.update(total=None, setups=[], verdict='所选时点缺少已收盘的日线、小时线或 15 分钟线')
-    return score
+    return score | {"volume_multiple": settings.get("volume_multiple", 1.5)}
 
 
 @lru_cache(maxsize=16)

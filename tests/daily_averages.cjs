@@ -1,0 +1,55 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm');
+const {prepare,chartCurves,touch,replay}=vm.runInNewContext(fs.readFileSync(require.resolve('../web/daily-averages.js'),'utf8')+';dailyAverages');
+const rows=Array.from({length:90},(_,i)=>[String(i).padStart(3,'0'),101,99,100,100]);
+rows[58]=['058',104,101,103,102];
+rows[59]=['059',104,100,103,103];
+for(let i=60;i<=62;i++)rows[i]=[rows[i][0],104,100,102,103];
+for(let i=63;i<90;i++)rows[i]=[rows[i][0],110+i,108+i,109+i,108+i];
+const data=prepare(rows);
+const bars=rows.map(([time,,,close])=>({time,close}));
+const chart=chartCurves(bars,[59,-1,60],'5m',data,new Set([5,63]),false);
+assert.equal(chart.length,4);
+assert.equal(chart[0].values[0],data.mean(59,20));
+assert.equal(chart[2].values[2],data.mean(59,5));
+assert.equal(chart[2].values[1],null);
+assert.equal(chartCurves(bars,[59],'1D',data,new Set([5]),false)[0].values[0],data.mean(59,5));
+assert.equal(chartCurves(bars,[59],'1D',data,new Set(),false).length,0);
+assert.equal(data.before('060'),59);
+assert.equal(data.mean(18,20),null);
+assert.equal(data.mean(59,20),100.3);
+assert.equal(touch(data,60,20).level,100.3);
+assert.equal(touch(data,60,20).outcome,'回踩收回');
+assert.equal(touch(prepare(rows.slice(0,61)),60,20).level,touch(data,60,20).level);
+// An episode which began before the chronological holdout is not a new OOS alert.
+assert.equal(replay(data,20,'支撑','上行').rounds.above,0);
+rows[59]=['059',104,102,103,103];
+const result=replay(prepare(rows),20,'支撑','上行');
+assert.equal(result.rounds.above,1);
+assert.equal(result.horizons[0].groups.above.count,1);
+assert.equal(result.horizons[0].groups.above.win,100);
+assert.equal(result.horizons[0].groups.above.worst,100*(100/102-1));
+assert.equal(replay(prepare(rows.slice(0,66)),20,'支撑','上行').horizons[1].groups.above.count,0);
+const reversed=rows.map(([day,h,l,c,o])=>[day,400-l,400-h,400-c,400-o]);
+assert.equal(replay(prepare(reversed),20,'阻力','下行').horizons[0].groups.below.win,100);
+function classify(prev,open,high,low,close){
+  const d={rows:[['0',prev,prev,prev,prev],['1',high,low,close,open]],mean:i=>i===0?100:101,atr:()=>4};
+  return touch(d,1,50)?.group;
+}
+assert.equal(classify(99.8,98,99.2,97.5,98),null);
+assert.equal(classify(98,98,99.9,97,99),'near');
+assert.equal(classify(98,98,100,97,99),'below');
+assert.equal(classify(98,100,101,98,101),'above');
+assert.equal(classify(98,98,101,97,100),'equal');
+assert.equal(classify(98,102,103,99,99.5),'gap');
+assert.equal(classify(98,102,104,101,103),'gap');
+assert.equal(classify(98,null,103,99,100),null);
+assert.equal(classify(102,99,101,98,101),'gap');
+// A support test on the last training day cannot swallow a resistance test in holdout.
+const switchSide=Array.from({length:9},(_,i)=>[String(i),105,103,104,104]);
+switchSide[5]=['5',105,98,99,104];
+switchSide[6]=['6',101,98,99,99];
+switchSide[7]=['7',101,98,99,99];
+const bothSides={rows:switchSide,mean:i=>100-i*.001,atr:()=>2};
+assert.equal(replay(bothSides,50,'阻力','下行').rounds.below,1);
+console.log('PASS frozen levels, directional groups, opening gaps, episode boundaries and complete horizons');

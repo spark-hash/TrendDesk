@@ -7,7 +7,7 @@ import pytest
 from scripts import desktop_update as updater
 
 
-def release(tmp_path, *, tag='v2.0.0', digest=None, extra=None, prerelease=False, approve=True):
+def release(tmp_path, *, tag='v2.0.0', digest=None, extra=None, prerelease=False, approve=True, interrupt=False):
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, 'w') as bundle:
         for name in updater.REQUIRED:
@@ -24,10 +24,35 @@ def release(tmp_path, *, tag='v2.0.0', digest=None, extra=None, prerelease=False
 
     def fetch(address):
         calls.append(address)
+        if interrupt and address==url:
+            class Interrupted(io.BytesIO):
+                def read(self,n):
+                    if self.tell(): raise OSError('connection interrupted')
+                    return super().read(15)
+            return Interrupted(payload)
         return io.BytesIO({updater.LATEST: json.dumps(metadata).encode(), url: payload}[address])
 
     updater.check_release(tmp_path, lambda tag,size: approve, fetch)
     return calls
+
+
+def test_partial_download_retry_and_reopen_ledger(tmp_path):
+    from app.store import Store
+    path=tmp_path/'user'/'ledger.db'
+    cache=tmp_path/'versions'
+    old=cache/'1.0.0'
+    old.mkdir(parents=True)
+    (old/'version.txt').write_text('previous')
+    store=Store(path)
+    store.event('SPY',dict(kind='stop',title='保护价',detail='测试'),90,'active',{},'once')
+    before=store.events()
+    store.db.close()
+    with pytest.raises(OSError): release(cache,interrupt=True)
+    assert list(cache.iterdir())==[old]
+    release(cache)
+    assert (old/'version.txt').read_text()=='previous'
+    reopened=Store(path)
+    assert reopened.events()==before and reopened.db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 
 
 def test_stage_new_version_once(tmp_path):

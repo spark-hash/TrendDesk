@@ -13,6 +13,7 @@ import xml.etree.ElementTree as XML
 import httpx
 from .market import ET, calendar, expected_last_close, now_utc
 from .bubble import BANDS, breakdown
+from .sentiment import Sentiment
 
 
 SERIES = {
@@ -73,6 +74,10 @@ def indicator(code, content, today):
         value = float(raw)
         if day <= today and math.isfinite(value):
             points[day] = value
+    return indicator_points(code, points)
+
+
+def indicator_points(code, points):
     last_observation = max(points, default=None)
     if code == 'CPIAUCSL':
         points = {d:(v/points[d.replace(year=d.year-1)]-1)*100 for d,v in points.items()
@@ -88,6 +93,8 @@ def indicator(code, content, today):
                   source='https://fred.stlouisfed.org/series/'+code)
     if code=='CPIAUCSL' and last_observation>day:
         result['note']=f"{last_observation:%Y-%m} 缺去年同月指数，显示最近可计算的同比。"
+    if code in RISK and len(ordered)>=10 and (day-ordered[-10][0]).days<=21:
+        result['peak10']=round(max(v for _,v in ordered[-10:]),3)
     if code in RISK and len(ordered)>=253:
         baseline = [x for _,x in ordered[-253:-1]]
         result['percentile'] = round(100*(sum(x<value for x in baseline)+.5*baseline.count(value))/252,1)
@@ -116,7 +123,7 @@ def headlines(code, content, now):
             continue
         entries[url]=dict(title=headline[:320], url=url, source=title,
                           published=published.astimezone(timezone.utc).isoformat())
-    return sorted(entries.values(),key=lambda x:x['published'],reverse=True)[:6]
+    return sorted(entries.values(),key=lambda x:x['published'],reverse=True)
 
 
 def risk_summary(metrics):
@@ -138,11 +145,19 @@ def analysis_context(environment):
     for item in indicators:
         if item['stale'] and item['title'] not in unavailable:
             unavailable.append(item['title'])
+    fresh_news=[n for n in environment['news'] if not n['cached']]
+    # Leave room for policy releases even when one RSS feed publishes much faster.
+    selected=[]
+    for name,_,_ in FEEDS.values():
+        selected.extend([n for n in fresh_news if n.get('source')==name][:3])
+    for item in fresh_news:
+        if len(selected)>=8: break
+        if item not in selected: selected.append(item)
     return {
         'as_of': environment['checked'],
         'sentiment': environment['sentiment'],
         'indicators': [{k:v for k,v in item.items() if k!='history'} for item in indicators if not item['stale']],
-        'headlines': [item for item in environment['news'] if not item['cached']][:8],
+        'headlines': sorted(selected,key=lambda n:n.get('published',''),reverse=True),
         'unavailable': unavailable,
     }
 
@@ -150,9 +165,44 @@ def analysis_context(environment):
 class Macro:
     def __init__(self, store):
         self.store=store
+        self.sentiment=Sentiment(store)
         self.lock=Lock()
+        self.news_lock=Lock()
+
+    def refresh_news(self,now):
+        with self.news_lock:
+            meta=self.store.get('news_rss_status',{})
+            if meta and (now-datetime.fromisoformat(meta['checked'])).total_seconds()<30:
+                return meta
+            cutoff=(now-timedelta(days=30)).isoformat()
+            if not meta:
+                legacy=self.store.get('macro_public_v1',{}).get('values',{})
+                self.store.save_news({c:legacy.get(c,{}).get('data',[]) for c in FEEDS},cutoff)
+            feeds,errors={},[]
+            with ThreadPoolExecutor(max_workers=len(FEEDS)) as pool:
+                jobs={code:pool.submit(self.fetch,code,now) for code in FEEDS}
+                for code,job in jobs.items():
+                    try: feeds[code]=job.result()
+                    except (httpx.HTTPError,ValueError,XML.ParseError,OverflowError): errors.append(code)
+            self.store.save_news(feeds,cutoff)
+            meta={'checked':now.isoformat(),'errors':errors}
+            self.store.set('news_rss_status',meta)
+            return meta
+
+    def news_page(self,code,before=None,limit=8):
+        meta=self.refresh_news(now_utc())
+        rows=self.store.news_page(code,before,limit+1)
+        return {'checked':meta['checked'],'cached':code in meta['errors'],'items':rows[:limit],
+                'next':[rows[limit-1]['published'],rows[limit-1]['url']] if len(rows)>limit else None}
 
     def fetch(self, code, now):
+        if code=='VIXCLS':
+            record=self.sentiment.series('VIX',now)
+            if record.get('error'):
+                raise ValueError(record['error'])
+            data=record['data']
+            item=indicator_points(code,{date.fromisoformat(d):v for d,v in data['points'].items()})
+            return dict(item,source=data['url'],provider=data['source'])
         url = BUBBLE_FEED if code==BUBBLE else ('https://fred.stlouisfed.org/graph/fredgraph.csv?id='+code if code in SERIES else FEEDS[code][1])
         response=httpx.get(url,timeout=7,follow_redirects=True)
         response.raise_for_status()
@@ -174,11 +224,11 @@ class Macro:
             now=now_utc()
             cache=self.store.get('macro_public_v1',{})
             age=(now-datetime.fromisoformat(cache['checked'])).total_seconds() if cache else float('inf')
-            if age >= (30 if refresh else 900) or (BUBBLE not in cache.get('values',{}) and BUBBLE not in cache.get('errors',[])):
+            if age >= (30 if refresh else 900) or cache.get('risk_window')!=10 or (BUBBLE not in cache.get('values',{}) and BUBBLE not in cache.get('errors',[])):
                 values=cache.get('values',{}).copy()
                 errors=[]
                 with ThreadPoolExecutor(max_workers=9) as pool:
-                    pending={k:pool.submit(self.fetch,k,now) for k in (*SERIES,*FEEDS,BUBBLE)}
+                    pending={k:pool.submit(self.fetch,k,now) for k in (*SERIES,BUBBLE)}
                     for code,task in pending.items():
                         try:
                             data=task.result()
@@ -191,9 +241,14 @@ class Macro:
                             values[code]={'data':data,'fetched':now.isoformat()}
                         except (httpx.HTTPError,ValueError,KeyError,TypeError,XML.ParseError,OverflowError):
                             errors.append(code)
-                cache={'checked':now.isoformat(),'values':values,'errors':errors}
+                self.refresh_news(now)
+                cache={'checked':now.isoformat(),'risk_window':10,'values':{k:v for k,v in values.items() if k not in FEEDS},'errors':errors}
                 self.store.set('macro_public_v1',cache)
-            return self.present(cache,now)
+            meta=self.refresh_news(now)
+            feeds={code:{'data':[dict(title=n['title'],source=FEEDS[code][0],url=n['url'],published=n['published'])
+                                 for n in self.store.news_page(code,None,8)]} for code in FEEDS}
+            return self.present(dict(cache,values=cache.get('values',{})|feeds,
+                errors=[e for e in cache.get('errors',[]) if e not in FEEDS]+meta['errors']),now)
 
     @staticmethod
     def present(cache,now):

@@ -9,6 +9,29 @@ from app.engine import Engine
 from app.main import create_app
 
 def et(value): return datetime.fromisoformat(value).replace(tzinfo=ET)
+
+@pytest.mark.parametrize('packaged',[False,True])
+def test_open_extension_folder(tmp_path,monkeypatch,packaged):
+    from app import main
+    application=create_app(Store(tmp_path/'state.db'),run_worker=False)
+    monkeypatch.setattr(main,'ROOT',tmp_path/'program' if packaged else tmp_path)
+    opened=[]
+    monkeypatch.setattr(main.os,'startfile',opened.append,raising=False)
+    url='/api/financialjuice/open-extension-folder'
+    with TestClient(application) as client:
+        headers={'X-TrendDesk':'local'}
+        assert client.post(url,headers=headers).status_code==404
+        target=tmp_path/'financialjuice-extension'
+        target.mkdir()
+        (target/'manifest.json').write_text('{}')
+        assert client.post(url).status_code==403
+        assert client.post(url,headers=headers|{'Origin':'https://example.com'}).status_code==403
+        assert client.post(url,headers=headers).json()=={'path':str(target),'opened':True}
+        assert opened==[str(target)]
+        def unavailable(_):raise OSError
+        monkeypatch.setattr(main.os,'startfile',unavailable)
+        assert client.post(url,headers=headers).json()=={'path':str(target),'opened':False}
+
 def bar(time, close=100, **kwargs):
     return {'time':time,'open':close-.1,'high':close+.3,'low':close-.3,'close':close,'volume':1000,**kwargs}
 
@@ -54,7 +77,8 @@ def test_moomoo_end_timestamps_are_normalized():
     assert early['time']=='2026-11-27T12:30:00-05:00'
     assert normalize_bars([record|{'time_key':'2026-11-25 09:45:00'}],'15m')[0]['time']=='2026-11-25T09:30:00-05:00'
 
-def test_breakout_signal_uses_prior_levels_and_current_history():
+@pytest.fixture
+def breakout_frames():
     import pandas as pd
     from app.market import calendar
     cal=calendar()
@@ -75,7 +99,30 @@ def test_breakout_signal_uses_prior_levels_and_current_history():
             minutes.append(bar(start.astimezone(ET).isoformat(),99.5))
             start+=timedelta(minutes=15)
     minutes[-1]=bar(minutes[-1]['time'],99.95,volume=2000)
-    series={'1D':daily,'60m':hourly,'15m':minutes}
+    return {'1D':daily,'60m':hourly,'15m':minutes}
+
+def test_timely_breakout_after_offline_reset(tmp_path,monkeypatch,breakout_frames):
+    from app import engine as module
+    store=Store(tmp_path/'reconnect.db')
+    engine=Engine(store)
+    monkeypatch.setattr(engine,'symbols',lambda:['NVDA'])
+    for tf,rows in breakout_frames.items(): store.put_bars('NVDA',tf,rows)
+    now=et('2026-11-25T10:45:04')
+    monkeypatch.setattr(module,'now_utc',lambda:now)
+    engine.connected=True
+    engine.loaded['NVDA']='2026-11-25'
+    engine.quotes['NVDA']=dict(price=99.95,time=now.isoformat())
+    signal=dict(kind='breakout',title='顺势突破确认',detail='')
+    key='NVDA:entry:breakout'
+    store.event('NVDA',signal,99,'active',{'bar_time':breakout_frames['15m'][-4]['time']},key)
+    engine.evaluate()
+    engine.evaluate()
+    actual=[r['bar_time'] for r in store.events() if r['kind']=='breakout']
+    assert actual==[breakout_frames['15m'][-1]['time'],breakout_frames['15m'][-4]['time']]
+
+
+def test_breakout_signal_uses_prior_levels_and_current_history(breakout_frames):
+    series=breakout_frames
     result=analyze(series,now=et('2026-11-25T10:45:04'))
     assert result['fresh']
     assert 'breakout' in [s['kind'] for s in result['signals']]
@@ -109,6 +156,105 @@ def test_trend_and_insufficient_data():
     assert trend([bar('x',i+100) for i in range(60)])['state']=='up'
     assert trend([bar('x',200-i) for i in range(60)])['state']=='down'
     assert trend([bar('x')]*54)['state']=='insufficient'
+
+
+@pytest.mark.parametrize('fault',['15m','60m','1D','partial_daily'])
+def test_incomplete_window_blocks_score_and_alert_until_repaired(tmp_path,monkeypatch,breakout_frames,fault):
+    from app.entry_score import entry_score
+    now=et('2026-11-25T10:45:04')
+    store=Store(tmp_path/'coverage.db')
+    engine=Engine(store)
+    monkeypatch.setattr('app.engine.now_utc',lambda:now)
+    monkeypatch.setattr(engine,'symbols',lambda:['NVDA'])
+    engine.connected=True
+    engine.loaded['NVDA']=now.date().isoformat()
+    engine.last_sync['NVDA']=float('inf')
+    engine.quotes['NVDA']={'price':99.95,'time':now.isoformat()}
+    calls=[]
+    monkeypatch.setattr(engine,'emit',lambda *args:calls.append(args[1]['kind']))
+    state={'now':now.isoformat(),'market':{'open':True},'mode':'live','connected':True}
+    tf='1D' if fault=='partial_daily' else fault
+    for key,rows in breakout_frames.items():
+        if key==tf:
+            rows=(rows[:-1]+[dict(rows[-1],observed_at='2026-11-24T12:00:00-05:00')]
+                  if fault=='partial_daily' else rows[:-5]+rows[-4:])
+        store.put_bars('NVDA',key,rows,replace=True)
+    def score():
+        engine.evaluate()
+        return entry_score(dict(analysis=engine.analyses['NVDA'],synced=True,quote_fresh=True),state)
+    invalid=score()
+    assert invalid['paused'] and invalid['total'] is None and not invalid['setups'] and not calls
+    store.put_bars('NVDA',tf,breakout_frames[tf],replace=True)
+    assert score()['total']==100 and 'breakout' in calls
+
+@pytest.mark.parametrize('delay_seconds',[30,121])
+def test_score_alert_and_ai_recover_together(tmp_path,monkeypatch,breakout_frames,delay_seconds):
+    import app.engine as engine_module
+    import app.advisor as ai
+    from app.ai_context import AnalysisBackground
+    from app.market_studies import StudyFeed
+    now=et('2026-11-25T10:45:04')
+    store=Store(tmp_path/'recovery.db')
+    store.set('settings',store.settings()|{'notifications':True})
+    service=create_app(store,run_worker=False)
+    engine=service.state.engine
+    monkeypatch.setattr(engine,'symbols',lambda:['NVDA'])
+    monkeypatch.setattr(engine_module,'now_utc',lambda:now)
+    monkeypatch.setattr(ai,'now_utc',lambda:now)
+    monkeypatch.setattr(StudyFeed,'cross_levels',lambda *args:[])
+    monkeypatch.setattr(AnalysisBackground,'stock',lambda *a,**kw:{})
+    monkeypatch.setattr(ai.Advisor,'status',lambda self:{'configured':True})
+    calls,notifications=[],[]
+    monkeypatch.setattr(ai.Advisor,'advise',lambda self,*a,**kw:calls.append(a) or {'text':'fixture'})
+    monkeypatch.setattr(engine_module,'notify',lambda *a:notifications.append(a))
+    for tf,bars in breakout_frames.items():
+        store.put_bars('NVDA',tf,bars,replace=True)
+    engine.connected=True
+    engine.loaded['NVDA']=now.date().isoformat()
+    def quote(stamp):
+        engine.provider.messages.put(('quote',[dict(code='US.NVDA',data_date=stamp.date().isoformat(),
+            data_time=stamp.strftime('%H:%M:%S'),last_price=99.95,prev_close_price=99.)]))
+        engine.drain()
+    with TestClient(service,headers={'X-TrendDesk':'local'}) as client:
+        def inspect(paused,expected_alerts, historical=None):
+            engine.evaluate()
+            r=client.get('/api/state?selected=NVDA')
+            assert r.status_code==200
+            score=r.json()['items'][0]['entry_score']
+            assert score['paused']==paused
+            if paused:
+                assert score['total'] is None and score['last_close_total']==historical
+            else:
+                assert score['total']==100
+            before=len(calls)
+            for url in ['/api/ai/entry-score/NVDA?snapshot_id='+score['snapshot_id'],'/api/ai/advice/NVDA']:
+                assert client.post(url).status_code==(409 if paused else 200)
+            assert len(calls)-before==(0 if paused else 2)
+            assert len(store.events())==len(notifications)==expected_alerts
+
+        quote(now-timedelta(seconds=121))
+        inspect(True,0,100)  # complete signal with an expired quote
+        engine.connected=False
+        engine.loaded.clear()
+        inspect(True,0,100)
+        engine.connected=True
+        quote(now)
+        inspect(True,0,100)  # socket and quotes recovered, history not synchronized
+        store.put_bars('NVDA','15m',breakout_frames['15m'][:-1],replace=True)
+        engine.loaded['NVDA']=now.date().isoformat()
+        engine.evaluate()
+        partial=client.get('/api/state?selected=NVDA').json()['items'][0]['entry_score']
+        assert partial['as_of'].startswith('2026-11-25T10:30') and partial['last_close_total'] is not None
+        inspect(True,0,partial['last_close_total'])
+        store.put_bars('NVDA','15m',breakout_frames['15m'],replace=True)
+        engine.loaded['NVDA']=now.date().isoformat()
+        now=et('2026-11-25T10:45:00')+timedelta(seconds=delay_seconds)
+        quote(now)
+        expected_alerts=2 if delay_seconds<=120 else 0
+        inspect(False,expected_alerts)
+        quote(now)
+        inspect(False,expected_alerts)
+        assert {e['kind'] for e in store.events()} == ({'breakout','pullback'} if expected_alerts else set())
 
 def test_analysis_ignores_future_candles():
     from app.demo import dataset
@@ -153,6 +299,33 @@ def test_risk_alert_requires_open_market_and_fresh_quote(tmp_path,monkeypatch):
     engine.quotes['NVDA']['time']=now.isoformat()
     engine.evaluate()
     assert len(store.events())==1
+
+def test_reconnect_batch_gap_and_recovery_keeps_first_trigger(tmp_path,monkeypatch):
+    import app.engine as module
+    now=et('2026-11-25T10:00:30')
+    monkeypatch.setattr(module,'now_utc',lambda:now)
+    notices=[]
+    monkeypatch.setattr(module,'notify',lambda *args:notices.append(args))
+    path=tmp_path/'reconnect.db'
+    store=Store(path)
+    store.position('NVDA',{'quantity':1,'cost':100,'stop':95,'target':120})
+    store.set('settings',{'notifications':True})
+    engine=Engine(store)
+    def batch(*pairs):
+        engine.provider.messages.put(('quote',[dict(code='US.NVDA',data_date='2026-11-25',
+            data_time=t,last_price=p) for t,p in pairs]))
+        engine.drain()
+    batch(('09:00:00',91))
+    engine.connected=True
+    batch(('09:50:00',93),('10:00:25',92),('10:00:26',98),('10:00:24',89),('10:00:29',float('nan')),('23:00:00',70))
+    engine.evaluate()
+    assert engine.quotes['NVDA']['price']==98
+    assert [(e['kind'],e['price']) for e in store.events()]==[('stop',92)]
+    assert store.events()[0]['payload']['quote_time'].startswith('2026-11-25T10:00:25')
+    engine=Engine(Store(path))
+    engine.connected=True
+    batch(('10:00:29',94))
+    assert len(notices)==len(engine.store.events())==1
 
 @pytest.fixture
 def client(tmp_path):

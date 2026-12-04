@@ -34,14 +34,14 @@ def candidate(rows):
                 top=top,bottom=bottom,highs=highs,lows=lows)
 
 
-def marker(stage,box,row,side,first_price=None):
-    end = parse_time(row['time'])+timedelta(minutes=1)
+def marker(stage,box,row,side,first_price=None,minutes=1):
+    end = parse_time(row['time'])+timedelta(minutes=minutes)
     duration = int((end-parse_time(box['start'])).total_seconds()/60)
     direction = '上破' if side==1 else '下破' if side==-1 else ''
     status = ' · '.join(filter(None,[direction,STAGES[stage]]))
     facts = [f"{end:%H:%M} ET 收盘 {row['close']:.2f}，平台 {box['bottom']:.2f}–{box['top']:.2f}。",
              f"从平台起点算起 {duration} 分钟，确认时上沿测试 {box['highs']} 次、下沿 {box['lows']} 次。",
-             f"本分钟成交 {row['volume']:,.0f} 股。"]
+             f"本根 {minutes} 分钟线成交 {row['volume']:,.0f} 股。"]
     if row.get('vwap') is not None:
         facts.append(f"当时 VWAP {row['vwap']:.2f}，收盘与 VWAP 相差 {row['close']-row['vwap']:+.2f}。")
     if stage=='first': facts.append('首次收在固定边界外，等待之后一根完整的 5 分钟 K 线确认。')
@@ -53,7 +53,7 @@ def marker(stage,box,row,side,first_price=None):
         id='platform_'+end.strftime('%H%M')+'_'+stage)
 
 
-def replay(rows):
+def replay(rows,minutes=1):
     boxes, events = [], []
     box = previous = None
     segment = search = 0
@@ -61,7 +61,7 @@ def replay(rows):
     first = confirmed = None
     for i,row in enumerate(rows):
         stamp = parse_time(row['time'])
-        if previous is None or stamp-previous!=timedelta(minutes=1) or stamp.date()!=previous.date():
+        if previous is None or stamp-previous!=timedelta(minutes=minutes) or (minutes==1 and stamp.date()!=previous.date()):
             segment = search = i
             box = None
         previous = stamp
@@ -70,7 +70,7 @@ def replay(rows):
             box = candidate(rows[i-19:i+1])
             if box:
                 boxes.append(box)
-                events.append(marker('formed',box,row,0))
+                events.append(marker('formed',box,row,0,minutes=minutes))
                 side,first,confirmed = 0,None,None
             continue
         box['end'] = row['time']
@@ -79,22 +79,22 @@ def replay(rows):
             side = 1 if price>box['top'] else -1 if price<box['bottom'] else 0
             if side:
                 first = i
-                events.append(marker('first',box,row,side,price))
+                events.append(marker('first',box,row,side,price,minutes))
             continue
         edge = box['top'] if side==1 else box['bottom']
         if side*(price-edge)<=0:
-            events.append(marker('returned',box,row,side,rows[first]['close']))
+            events.append(marker('returned',box,row,side,rows[first]['close'],minutes))
             box = None
             search = i+1 if confirmed is None else confirmed+1
-        elif confirmed is None and i-first>=5 and (stamp.minute+1)%5==0:
+        elif confirmed is None and (i-first)*minutes>=5 and (stamp.minute+minutes)%5==0:
             confirmed = i
-            events.append(marker('confirmed',box,row,side,rows[first]['close']))
+            events.append(marker('confirmed',box,row,side,rows[first]['close'],minutes))
         elif confirmed is not None and i-confirmed>=20:
             box = None
             search = confirmed+1
 
     window = rows[max(segment,len(rows)-60):]
-    channel = card('分时趋势通道','样本积累中','需要当日连续 30 根已收盘分钟线。')
+    channel = card('分时趋势通道','样本积累中',f'需要所选时段内连续 30 根已收盘的 {minutes} 分钟线。')
     lines = []
     if len(window)>=30:
         channel,lines = trend_channel(window,max(atr(window),window[-1]['close']*.0001))
@@ -104,7 +104,7 @@ def replay(rows):
             fraction = (window[-1]['close']-lower)/(upper-lower) if upper>lower else .5
             position = '靠近下轨' if fraction<1/3 else '靠近上轨' if fraction>2/3 else '位于通道中部'
             channel['facts'].append(f'最新收盘{position}，距下轨占通道宽度的 {fraction:.0%}。')
-    platform = card('当前分时平台','观察中','连续 20 分钟，区间宽度 ≤ 4 ATR，净位移 ≤ 1 ATR。两侧均须至少两次独立测试。')
+    platform = card('当前分时平台','观察中',f'连续 20 根 {minutes} 分钟线，区间宽度 ≤ 4 ATR，净位移 ≤ 1 ATR。两侧均须至少两次独立测试。')
     if box:
         platform = card('当前分时平台',events[-1]['status'],*events[-1]['facts'])
     return {'lines':lines,'boxes':boxes,'events':events,'channel':channel,'platform':platform}

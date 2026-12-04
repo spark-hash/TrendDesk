@@ -1,8 +1,8 @@
 /* Backtest UI uses real historical data only, never the demonstration feed. */
-let btJob=null,btPolling=false;
+let btJob=null,btPolling=false,btGeneration=0;
 const btFields=['start','end','capital','fee_bps','slippage_bps','risk_percent','target_r','max_bars'];
 const btNames={breakout:'顺势突破',pullback:'回调转强',orb15:'开盘区间突破'};
-const btColors={breakout:'#bbec91',pullback:'#89afd5',orb15:'#e7b475'};
+const btColors={breakout:'var(--purple)',pullback:'var(--blue)',orb15:'var(--yellow)'};
 const btReasons={stop:'保护价',gap_stop:'跳空保护',target:'目标价',time_limit:'持有到期',end_of_sample:'样本结束'};
 function setBacktestForm(params){
   for(const field of btFields)$('bt-'+field).value=params[field];
@@ -14,15 +14,34 @@ $('bt-copy').onclick=()=>{
   toast('已复制股票、日期和回测表单参数；信号阈值使用当前设置。');
 };
 
+async function selectBacktest(id){
+  if(!id)return;
+  const generation=++btGeneration;
+  btJob=null;
+  $('bt-results').replaceChildren();
+  $('bt-copy').disabled=$('bt-run').disabled=true;
+  $('bt-cancel').hidden=$('bt-progress').hidden=true;
+  $('bt-status').textContent='正在读取所选回测…';
+  try{
+    const job=await request('/api/backtests/'+encodeURIComponent(id));
+    if(generation!==btGeneration)return;
+    if(job.id!==id)throw Error('返回的回测记录与所选记录不一致');
+    btJob=job;btRender();
+  }catch(e){
+    if(generation===btGeneration){$('bt-status').textContent='读取所选回测失败 · '+e.message;$('bt-run').disabled=false}
+  }
+}
 async function btList(initial=false){
+  const generation=btGeneration;
   const data=await request('/api/backtests');
+  if(generation!==btGeneration)return;
   if(initial){
     setBacktestForm(data.defaults);
     $('bt-end').max=data.defaults.end;$('bt-start').max=data.defaults.end;
   }
   $('bt-history').innerHTML=data.jobs.length?data.jobs.map(j=>`<option value="${esc(j.id)}">${esc(j.params.start)} → ${esc(j.params.end)} · ${j.params.symbols.length} 只 · ${esc(j.model_version||'bt-1.0')} · ${esc(({complete:'完成',running:'运行中',queued:'等待',failed:'失败',cancelled:'已取消',interrupted:'已中断'})[j.status]||j.status)}</option>`).join(''):'<option value="">暂无回测</option>';
   if(btJob)$('bt-history').value=btJob.id;
-  if(initial&&data.jobs.length){btJob=await request(`/api/backtests/${data.jobs[0].id}`);btRender();}
+  if(initial&&data.jobs.length)await selectBacktest(data.jobs[0].id);
   else if(initial)$('bt-status').textContent='选择股票和日期，比较三种策略的历史表现。首次运行需要获取历史 K 线。';
 }
 
@@ -34,14 +53,14 @@ function btChart(results,capital,drawdown=false){
   if(hi===lo){lo-=drawdown?1:capital*.001;hi+=drawdown?0:capital*.001;}
   const y=v=>top+(hi-v)/(hi-lo)*(height-top-bottom);
   let svg=`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${drawdown?'账户回撤曲线':'策略账户净值曲线'}">`;
-  for(let i=0;i<4;i++){const v=lo+(hi-lo)*i/3;svg+=`<line x1="${left}" x2="${width-right}" y1="${y(v)}" y2="${y(v)}" stroke="#2b332e"/><text x="${left-10}" y="${y(v)+4}" text-anchor="end" fill="#929f95" font-size="11">${drawdown?v.toFixed(2)+'%':number(v,0)}</text>`;}
+  for(let i=0;i<4;i++){const v=lo+(hi-lo)*i/3;svg+=`<line x1="${left}" x2="${width-right}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${left-10}" y="${y(v)+4}" text-anchor="end" fill="var(--axis)" font-size="11">${drawdown?v.toFixed(2)+'%':number(v,0)}</text>`;}
   series.forEach(([kind,r])=>{
     const points=r.curve,den=Math.max(points.length-1,1);
     const d=points.map((p,n)=>`${n?'L':'M'}${left+n/den*(width-left-right)},${y(drawdown?-p.drawdown_pct:p.equity)}`).join(' ');
     svg+=`<path d="${d}" fill="none" stroke="${btColors[kind]}" stroke-width="1.8"/>`;
   });
   const first=series[0]?.[1].curve;
-  if(first?.length)for(const [p,x,anchor] of [[first[0],left,'start'],[first.at(-1),width-right,'end']])svg+=`<text x="${x}" y="${height-5}" text-anchor="${anchor}" fill="#929f95" font-size="11">${esc(p.time.slice(0,10))}</text>`;
+  if(first?.length)for(const [p,x,anchor] of [[first[0],left,'start'],[first.at(-1),width-right,'end']])svg+=`<text x="${x}" y="${height-5}" text-anchor="${anchor}" fill="var(--axis)" font-size="11">${esc(p.time.slice(0,10))}</text>`;
   return svg+'</svg>';
 }
 
@@ -86,16 +105,29 @@ $('bt-form').onsubmit=async event=>{
   event.preventDefault();if(!liveOnly())return;
   const params={symbols:$('bt-symbols').value.toUpperCase().split(/[,，\s]+/).filter(Boolean)};
   for(const f of btFields)params[f]=['start','end'].includes(f)?$(`bt-${f}`).value:Number($(`bt-${f}`).value);
-  $('bt-run').disabled=true;
-  try{btJob=await request('/api/backtests','POST',params);btRender();await btList();}catch(e){toast(e.message);$('bt-run').disabled=false;}
+  ++btGeneration;
+  $('bt-run').disabled=$('bt-history').disabled=true;
+  try{
+    btJob=await request('/api/backtests','POST',params);
+    $('bt-history').add(new Option('新回测 · '+params.symbols.join('、'),btJob.id),0);
+    $('bt-history').value=btJob.id;btRender();await btList();
+  }catch(e){
+    toast(e.message);
+    if(btJob)btRender();else $('bt-run').disabled=$('bt-history').disabled=false;
+  }
 };
 $('bt-cancel').onclick=async()=>{try{await request(`/api/backtests/${btJob.id}/cancel`,'POST');$('bt-status').textContent='正在取消，等待当前数据请求结束…';}catch(e){toast(e.message);}};
-$('bt-history').onchange=async()=>{if(!$('bt-history').value)return;try{btJob=await request(`/api/backtests/${$('bt-history').value}`);btRender();}catch(e){toast(e.message);}};
+$('bt-history').onchange=()=>selectBacktest($('bt-history').value);
 setInterval(async()=>{
   if(btPolling||!btJob||!['queued','running'].includes(btJob.status))return;
   btPolling=true;
-  try{btJob=await request(`/api/backtests/${btJob.id}`);btRender();if(!['queued','running'].includes(btJob.status))await btList();}
-  catch(e){$('bt-status').textContent='读取进度失败，将自动重试：'+e.message;}
+  const generation=btGeneration;
+  try{
+    const job=await request(`/api/backtests/${btJob.id}`);
+    if(generation!==btGeneration||job.id!==btJob?.id)return;
+    btJob=job;btRender();if(!['queued','running'].includes(job.status))await btList();
+  }
+  catch(e){if(generation===btGeneration)$('bt-status').textContent='读取进度失败，将自动重试：'+e.message;}
   finally{btPolling=false;}
 },2500);
 let btStarted=false;

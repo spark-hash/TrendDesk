@@ -5,7 +5,7 @@ import pytest
 from app.market import ET, bounds, completed, expected_last_close
 from app.provider import normalize_bars
 from app.study_journal import next_bar
-from app.timeframes import session_candles
+from app.timeframes import developing_candle, session_candles
 
 
 def source(day, minutes):
@@ -49,3 +49,28 @@ def test_month_history_and_next_completed_period():
     assert five['time']=='2026-11-27T12:55:00-05:00'
     assert next_bar(five['time'],'5m').isoformat()=='2026-11-30T09:30:00-05:00'
     assert next_bar('2026-11-25T09:30:00-05:00','4h').hour==13
+
+
+@pytest.mark.parametrize('tf,step',[('30m',15),('4h',60)])
+def test_live_bucket_updates_without_confirming_a_signal(tf, step):
+    now=datetime(2026,11,27,9,38,tzinfo=ET)
+    rows=source('2026-11-27',step)[:1]
+    first=developing_candle(tf,rows,now)
+    assert first['complete'] is False and first['time']==rows[0]['time']
+    rows[0].update(close=12,volume=110)
+    tail=developing_candle(tf,rows,now)
+    assert tail['close']==12 and tail['volume']==110
+    assert session_candles(completed(rows,f'{step}m',now),tf)==[]
+    assert developing_candle(tf,source('2026-11-27',step)[1:2],now+timedelta(minutes=step)) is None
+
+
+@pytest.mark.parametrize('tf,final',[('1W',True),('1M',False)])
+def test_developing_week_month_on_half_day(tf,final):
+    from app.market import calendar
+    days=calendar().sessions_in_range('2026-11-02','2026-11-27')
+    rows=[dict(time=d.date().isoformat()+'T00:00:00-05:00',open=10,high=12,low=9,close=11,volume=10) for d in days]
+    now=datetime(2026,11,27,10,0,tzinfo=ET)
+    assert developing_candle(tf,rows,now)['complete'] is False
+    assert developing_candle(tf,rows,now)['volume']==(40 if tf=='1W' else 10*len(days))
+    assert developing_candle(tf,rows,now.replace(hour=13,second=3))['complete']==final
+    assert developing_candle(tf,rows[:-2]+rows[-1:],now) is None

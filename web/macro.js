@@ -1,35 +1,19 @@
 'use strict';
 (() => {
   let loading=false;
-  const translations=new Map(),newsResults=new Map();
-  function newsOutput(item){
-    const box=item.querySelector('[data-news-result]'),button=item.querySelector('[data-news-research]');
-    const entry=newsResults.get(item.dataset.link);
-    button.disabled=!!entry?.pending;
-    button.textContent=entry?.pending?'正在检索…':entry?.open&&entry.answer?'收起分析':'AI 联网分析';
-    button.setAttribute('aria-expanded',String(!!entry?.open));
-    box.hidden=!entry?.open;
-    if(entry?.open&&entry.answer)box.innerHTML=newsResearchHtml(entry.answer);
-    else box.textContent=entry?.error||(entry?.pending?'正在联网核实标题、原文与相关报道…':'');
-  }
   let checked=null, pane='all', pending='', received=0;
   const answers={}, problems={};
+  let bottomReady=false;
+  function syncAnalyzeButton(){
+    $('macro-analyze').disabled=Boolean(pending)||(pane==='bottom'&&!bottomReady);
+  }
   function showAnswerStatus(){
     const answer=answers[pane];
-    $('macro-ai-output').textContent=answer?.text||'';
-    if(!answer){
-      $('macro-ai-status').textContent=problems[pane]||(pending===pane?'正在解读…':
-        pane==='bubble'?'按所选模式解读本期指数及风险来源。':'按所选模式解读宏观指标与新闻。');
-      return;
-    }
-    const receipt=answer.receipt;
-    const mode=answer.profile==='deep'?'深入分析':'快速解读';
-    const usage=answer.tokens.total_tokens?.toLocaleString('zh-CN')??'未返回';
-    const parts=[mode,'数据检查于 '+timeText(answer.as_of)+' ET','返回模型 '+(receipt.returned_model??'未返回'),
-      '请求强度 '+(receipt.requested_effort??'模型默认'),'返回强度 '+(receipt.returned_effort??'未返回'),usage+' tokens'];
-    if(answer.cached)parts.push('复用上次解读');
-    if(checked && checked>answer.as_of)parts.push('数据已重新检查，可再次分析');
-    $('macro-ai-status').textContent=parts.join(' · ');
+    const title={all:'美股宏观环境',bubble:'AI 泡沫指数',bottom:'美股市场见底'}[pane];
+    const active=answer||pending===pane||problems[pane];
+    aiReading.show('macro-ai-output',active?{title,answer,context:answer?'数据截至 '+aiReading.stamp(answer.as_of):'',
+      pending:pending===pane?'正在解读…':'',error:problems[pane],note:answer&&checked>answer.as_of?'数据已重新检查，可再次分析。':''}:null);
+    $('macro-ai-status').textContent=active?'':pane==='bottom'?'结合市场走势和经济环境，看看大盘有没有站稳。':pane==='bubble'?'结合市场环境，看看本期泡沫风险主要来自哪里。':'结合市场走势、经济数据和政策消息解读。';
   }
   const pctChange=m=>m.change===0?'持平':(m.change>0?'上升 ':'下降 ')+number(Math.abs(m.change),2)+(m.code==='VIXCLS'?' 点':' 个百分点');
   const signed=(v,d=1)=>(v>0?'+':'')+number(v,d);
@@ -83,6 +67,28 @@
       (m.stale?'<p class="data-warning">缓存或发布滞后，AI 解读暂不引用该读数。</p>':'')+'</div>'+chart+'</div>'+
       (!m.detail?.axes.length?'<div class="bubble-components">'+components+'</div>':'')+explainBubble(m);
   }
+  function renderBottom(reading){
+    const host=$('bottom-reading'),setup=reading?.setup;
+    bottomReady=Boolean(setup);
+    syncAnalyzeButton();
+    if(!setup){
+      host.textContent=(reading?.note||'暂无价格数据。')+(reading?.date?' 最近可用日线 '+reading.date+'。':'');
+      return;
+    }
+    const score=reading.score!=null?reading.score+' / 100 分':reading.score_range?'可能得分 '+reading.score_range.join('–')+' / 100':'未启动评分';
+    const cards=reading.factors.map(f=>{
+      const source=f.url?'<a href="'+esc(f.url)+'" target="_blank" rel="noreferrer">'+esc(f.source)+' ↗</a>':esc(f.source);
+      const status=f.passed==null?'待补充':f.passed?'已满足':'未满足';
+      return '<div><strong>'+esc(f.title)+'</strong> '+gradeBadge(grade(f.passed===true?1:0,status,f.rule))+
+        '<p>'+esc(f.value)+'</p><p>'+esc(f.rule)+'</p><small>'+ (setup.active?(f.points??'—')+' / 20 分 · ':'')+
+        esc(f.date||'无观测日期')+' · '+source+'</small></div>';
+    }).join('');
+    host.innerHTML='<h3>'+gradeBadge(grade(reading.grade,reading.stage,reading.note))+' '+esc(score)+'</h3>'+
+      '<p>SPY 收盘 <b>'+number(setup.close)+'</b>（'+esc(reading.date)+'） · 从 '+esc(setup.peak_date)+' 的 '+number(setup.peak)+
+      ' 到 '+esc(setup.low_date)+' 的 '+number(setup.low)+'，回撤 <b>'+number(setup.drawdown,2)+'%</b>。</p>'+
+      '<div class="bubble-axes">'+cards+'</div><p>'+esc(reading.note)+'</p>'+
+      '<details><summary>评分方法与数据范围</summary><p>'+esc(reading.method)+'</p></details>';
+  }
   function render(data) {
     checked=data.checked;
     showAnswerStatus();
@@ -91,6 +97,7 @@
     $('macro-sentiment').textContent=data.sentiment;
     const bubble=data.indicators.find(m=>m.code==='AIBI');
     renderBubble(bubble);
+    renderBottom(data.bottom);
     $('bubble-shortcut').textContent=bubble?'AI 泡沫指数 · '+number(bubble.value,1)+' / 100 · '+bubble.band+' · '+bubble.date+(bubble.stale?' · 缓存或滞后':'')+' ↗':'查看 AI 泡沫指数 ↗';
     if(bubble)$('bubble-shortcut').dataset.grade=bubbleGrade(bubble.band,bubble.stale).level;
     else $('bubble-shortcut').removeAttribute('data-grade');
@@ -98,41 +105,39 @@
     $('macro-cards').innerHTML=ranked.map(m=>{
       const monthly=['CPIAUCSL','UNRATE'].includes(m.code);
       const date=monthly?m.date.slice(0,7):m.date;
-      return `<article><a href="${esc(m.source)}" target="_blank" rel="noreferrer">${esc(m.title)} ↗</a>${gradeBadge(macroGrade(m))}<strong>${number(m.value)}<small> ${esc(m.unit)}</small></strong><div>较上期${pctChange(m)}</div>${m.percentile!=null?`<div>过去一年 · 第 ${number(m.percentile,1)} 百分位</div>`:''}<small class="muted">${esc(date)} · FRED${m.stale?' · 缓存或观测滞后':''}</small>${m.note?`<div>${esc(m.note)}</div>`:''}</article>`;
+      return `<article><a href="${esc(m.source)}" target="_blank" rel="noreferrer">${esc(m.title)} ↗</a>${gradeBadge(macroGrade(m))}<strong>${number(m.value)}<small> ${esc(m.unit)}</small></strong><div>较上期${pctChange(m)}</div>${m.percentile!=null?`<div>过去一年 · 第 ${number(m.percentile,1)} 百分位</div>`:''}<small class="muted">${esc(date)} · ${esc(m.provider||'FRED')}${m.stale?' · 缓存或观测滞后':''}</small>${m.note?`<div>${esc(m.note)}</div>`:''}</article>`;
     }).join('')||'<p class="muted">暂无宏观观测，请稍后刷新。</p>';
-    $('macro-news').innerHTML=['美联储公告','MarketWatch 要闻'].map(source=>{
-      const items=data.news.filter(n=>n.source===source);
-      return `<div><h4>${esc(source)}</h4>${items.length?items.slice(0,4).map(n=>`<article class="headline-item" data-original="${esc(n.title)}" data-link="${esc(n.url)}" data-source="${esc(source)}" data-published="${esc(n.published)}"><a href="${esc(n.url)}" target="_blank" rel="noreferrer"><small class="muted">${esc(timeText(n.published))} ET${n.cached?' · 缓存':''}</small><span>${gradeBadge(headlineGrade(n.title))} ${esc(n.title)} ↗</span></a><button type="button" class="text-button" data-translate>译为中文</button> <button type="button" class="text-button" data-news-research title="使用当前宏观分析模式联网检索，会产生 API 检索费用">AI 联网分析</button><p role="status">${esc(translations.get(n.title)||'')}</p><div data-news-result role="status" hidden></div></article>`).join(''):'<p class="muted">近 30 天暂无可显示条目。</p>'}</div>`;
-    }).join('');
-    for(const item of $('macro-news').querySelectorAll('[data-link]'))newsOutput(item);
   }
-  $('macro-news').addEventListener('click',async e=>{
-    const search=e.target.closest('[data-news-research]');
-    if(search){
-      const row=search.closest('[data-link]'),{link,original,source,published}=row.dataset;
-      const profile=$('macro-profile').value,previous=newsResults.get(link);
-      if(previous?.pending)return;
-      if(previous?.answer&&previous.profile===profile){previous.open=!previous.open;newsOutput(row);return}
-      const entry={pending:true,open:true,profile};newsResults.set(link,entry);newsOutput(row);
-      try{
-        entry.answer=await request('/api/news/research?profile='+profile,'POST',{text:original,url:link,source,published},210000);
-        document.dispatchEvent(new Event('trenddesk-ai-usage'));
-      }catch(err){entry.error='联网分析失败 · '+err.message}
-      finally{entry.pending=false;for(const item of $('macro-news').querySelectorAll('[data-link]'))if(item.dataset.link===link)newsOutput(item)}
-      return;
-    }
-    const button=e.target.closest('[data-translate]');if(!button)return;
-    const row=button.closest('[data-original]'),text=row.dataset.original,out=row.querySelector('p');
-    if(translations.has(text)){out.textContent=translations.get(text);return}
-    button.disabled=true;out.textContent='正在翻译…';
+  let difficultyBusy=false, difficultyChecked=0, difficultyRetry;
+  async function loadDifficulty(manual=false){
+    if(difficultyBusy||(!manual&&Date.now()-difficultyChecked<900000))return;
+    difficultyBusy=true;
+    clearTimeout(difficultyRetry);
     try{
-      const a=await request('/api/news/translate','POST',{text},200000);
-      translations.set(text,a.text);
-      for(const item of $('macro-news').querySelectorAll('[data-original]'))if(item.dataset.original===text)item.querySelector('p').textContent=a.text;
-      document.dispatchEvent(new Event('trenddesk-ai-usage'));
-    }catch(err){out.textContent='翻译失败 · '+err.message}
-    finally{button.disabled=false}
-  });
+      const data=await request('/api/macro/difficulty?refresh='+manual,'GET',undefined,35000);
+      const status=data.date?'截至 '+data.date+' 美股收盘':'等待首批收盘数据';
+      $('difficulty-date').textContent=[status,data.stale?'应更新至 '+data.expected:null,
+        data.busy?'正在同步':data.error||null,'高分表示做多更难'].filter(Boolean).join(' · ');
+      $('difficulty-cards').innerHTML=data.periods.map(p=>{
+        const heading='<h4>'+esc(p.period)+'</h4>';
+        if(p.score==null)return '<article>'+heading+'<p>'+esc(p.reason)+'</p></article>';
+        const rank=p.percentile;
+        const band=rank>=90?[-3,'很难']:rank>=70?[-2,'偏难']:rank<=10?[3,'很容易']:rank<=30?[2,'较易']:[0,'常态'];
+        return '<article>'+heading+'<div class="difficulty-score"><strong>'+number(p.score,1)+'</strong><small>/ 100</small> '+
+          gradeBadge(grade(band[0],band[1],'难度按综合分历史百分位分级'))+'</div>'+
+          '<b>历史第 '+number(rank,1)+' 百分位</b><p class="muted small">'+p.sessions+' 个交易日 · '+p.samples+' 个可比时期</p>'+
+          '<details><summary>查看依据</summary>'+p.factors.map(f=>'<p>'+esc(f.label)+' '+number(f.value,2)+esc(f.unit)+
+            ' · 第 '+number(f.percentile,1)+' 百分位 · 权重 '+f.weight+'%</p>').join('')+
+          '<p>样本起始日范围 '+esc(p.history_start)+' 至 '+esc(p.history_end)+'</p></details></article>';
+      }).join('');
+      if(data.busy){
+        difficultyChecked=0;
+        difficultyRetry=setTimeout(()=>{if(pane==='all'&&!$('macro-section').hidden)loadDifficulty()},12000);
+      }else difficultyChecked=Date.now();
+    }catch(e){
+      $('difficulty-date').textContent='本次读取失败 · '+e.message;
+    }finally{difficultyBusy=false}
+  }
   let calendarBusy=false, calendarChecked=0;
   async function loadCalendar(manual=false){
     if(calendarBusy||(!manual&&Date.now()-calendarChecked<900000))return;
@@ -152,11 +157,11 @@
     finally{calendarBusy=false}
   }
   async function refresh(manual=false) {
-    if(pane==='all')loadCalendar(manual);
+    if(pane==='all'){loadDifficulty(manual);loadCalendar(manual);if(manual){window.refreshHeadlines();window.loadSentiment(true)}}
     if(loading) return;
     loading=true;$('macro-refresh').disabled=true;
     try {
-      render(await request(manual?'/api/macro/refresh':'/api/macro',manual?'POST':'GET'));
+      render(await request(manual?'/api/macro/refresh':'/api/macro',manual?'POST':'GET',undefined,35000));
       received=Date.now();
     } catch(e) {$('macro-status').textContent='宏观环境更新失败 · '+e.message;}
     finally {loading=false;$('macro-refresh').disabled=false;}
@@ -178,20 +183,22 @@
     } catch(e){
       problems[focus]='解读失败 · '+e.message;
     } finally {
-      button.disabled=false;
       $('bubble-analyze').disabled=false;
       profile.disabled=false;
       pending='';
+      syncAnalyzeButton();
       showAnswerStatus();
     }
   }
-  $('macro-analyze').onclick=()=>analyze('all');
+  $('macro-analyze').onclick=()=>analyze(pane);
   $('bubble-analyze').onclick=()=>analyze('bubble');
   window.openMacro=(focus='all')=>{
-    pane=focus;if(focus==='all')loadCalendar();
+    pane=focus;if(focus==='all'){loadDifficulty();loadCalendar();window.refreshHeadlines()}
     for(const el of document.querySelectorAll('[data-macro-pane]'))el.hidden=el.dataset.macroPane!==focus;
-    $('macro-heading').textContent=focus==='bubble'?'当期指数':'美股宏观环境';
-    $('macro-ai-heading').textContent=focus==='bubble'?'指数 AI 解读':'宏观 AI 解读';
+    $('macro-heading').textContent=focus==='bottom'?'美股市场见底分析':focus==='bubble'?'当期指数':'美股宏观环境';
+    $('macro-ai-heading').textContent=focus==='bottom'?'筑底证据 AI 解读':focus==='bubble'?'指数 AI 解读':'宏观 AI 解读';
+    $('macro-analyze').textContent=focus==='bottom'?'AI 分析市场见底信号':'分析宏观环境';
+    syncAnalyzeButton();
     $('macro-analyze').hidden=focus==='bubble';
     $('bubble-analyze').hidden=focus!=='bubble';
     showAnswerStatus();

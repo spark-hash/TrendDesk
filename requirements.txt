@@ -5,3 +5,4 @@ exchange-calendars==4.13.3
 tzdata==2026.6
 pytest==9.2.0
 httpx==0.28.1
+duckdb==1.4.3

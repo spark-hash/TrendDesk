@@ -17,6 +17,12 @@ class Store:
         self.db.executescript('''
         CREATE TABLE IF NOT EXISTS watchlist(symbol TEXT PRIMARY KEY, added TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS news_articles(source TEXT,url TEXT,published TEXT NOT NULL,title TEXT NOT NULL,
+            translation TEXT,PRIMARY KEY(source,url));
+        CREATE INDEX IF NOT EXISTS news_recent ON news_articles(source,published DESC,url DESC);
+        CREATE INDEX IF NOT EXISTS news_titles ON news_articles(title);
+        CREATE TABLE IF NOT EXISTS news_translation_cache(original TEXT PRIMARY KEY,translation TEXT NOT NULL,
+            saved TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS bars(symbol TEXT,tf TEXT,time TEXT,data TEXT,PRIMARY KEY(symbol,tf,time));
         CREATE TABLE IF NOT EXISTS positions(symbol TEXT PRIMARY KEY,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT,symbol TEXT,kind TEXT,title TEXT,detail TEXT,price REAL,bar_time TEXT,created TEXT,seen INTEGER DEFAULT 0,payload TEXT);
@@ -61,6 +67,36 @@ class Store:
 
     def settings(self):
         return DEFAULTS | self.get('settings', {})
+
+    def save_news(self, feeds, cutoff):
+        with self.lock, self.db:
+            for source,items in feeds.items():
+                self.db.executemany('''INSERT INTO news_articles(source,url,published,title) VALUES (?,?,?,?)
+                    ON CONFLICT(source,url) DO UPDATE SET published=excluded.published,title=excluded.title,
+                    translation=CASE WHEN news_articles.title=excluded.title THEN news_articles.translation END''',
+                    [(source,n['url'],n['published'],n['title']) for n in items])
+            self.db.execute('DELETE FROM news_articles WHERE published<?',(cutoff,))
+
+    def news_page(self, source, before, limit):
+        sql='SELECT title,url,published,translation FROM news_articles WHERE source=?'
+        args=[source]
+        if before:
+            sql+=' AND (published,url)<(?,?)'
+            args.extend(before)
+        with self.lock:
+            return [dict(r) for r in self.db.execute(sql+' ORDER BY published DESC,url DESC LIMIT ?',(*args,limit))]
+
+    def news_translations(self,titles):
+        with self.lock:
+            marks=','.join('?' for _ in titles)
+            return dict(self.db.execute(f'''SELECT title,translation FROM news_articles WHERE translation IS NOT NULL AND title IN ({marks})
+                UNION ALL SELECT original,translation FROM news_translation_cache WHERE original IN ({marks})''',titles+titles))
+
+    def save_translations(self,translated):
+        with self.lock,self.db:
+            self.db.executemany('UPDATE news_articles SET translation=? WHERE title=?',[(v,k) for k,v in translated.items()])
+            self.db.executemany('INSERT OR REPLACE INTO news_translation_cache(original,translation) VALUES(?,?)',translated.items())
+            self.db.execute("DELETE FROM news_translation_cache WHERE saved<datetime('now','-30 days')")
 
     def watchlist(self):
         with self.lock:
@@ -127,6 +163,15 @@ class Store:
         with self.lock:
             row = self.db.execute('SELECT value FROM latches WHERE key=?',(key,)).fetchone()
             return row[0] if row else None
+
+    def entry_latch(self, key, symbol, kind):
+        with self.lock:
+            value = self.latch(key)
+            if value == 'active':
+                row = self.db.execute('SELECT bar_time FROM events WHERE symbol=? AND kind=? ORDER BY id DESC LIMIT 1',
+                                      (symbol,kind)).fetchone()
+                return row[0] if row else value
+            return value
 
     def events(self, limit=100):
         with self.lock:
