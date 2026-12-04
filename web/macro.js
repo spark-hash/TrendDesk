@@ -94,14 +94,13 @@
     showAnswerStatus();
     $('macro-status').textContent='公开市场数据 · 最近检查 '+timeText(data.checked)+' ET'+
       (data.unavailable.length?' · 获取失败：'+data.unavailable.join('、')+'。已有记录会标记为缓存。':' · 各指标按来源发布频率更新');
-    $('macro-sentiment').textContent=data.sentiment;
     const bubble=data.indicators.find(m=>m.code==='AIBI');
     renderBubble(bubble);
     renderBottom(data.bottom);
     $('bubble-shortcut').textContent=bubble?'AI 泡沫指数 · '+number(bubble.value,1)+' / 100 · '+bubble.band+' · '+bubble.date+(bubble.stale?' · 缓存或滞后':'')+' ↗':'查看 AI 泡沫指数 ↗';
     if(bubble)$('bubble-shortcut').dataset.grade=bubbleGrade(bubble.band,bubble.stale).level;
     else $('bubble-shortcut').removeAttribute('data-grade');
-    const ranked=data.indicators.filter(m=>m.code!=='AIBI').sort((a,b)=>Number(b.percentile!=null)-Number(a.percentile!=null));
+    const ranked=data.indicators.filter(m=>['DGS10','T10Y2Y','BAMLH0A0HYM2'].includes(m.code));
     $('macro-cards').innerHTML=ranked.map(m=>{
       const monthly=['CPIAUCSL','UNRATE'].includes(m.code);
       const date=monthly?m.date.slice(0,7):m.date;
@@ -157,7 +156,7 @@
     finally{calendarBusy=false}
   }
   async function refresh(manual=false) {
-    if(pane==='all'){loadDifficulty(manual);loadCalendar(manual);if(manual){window.refreshHeadlines();window.loadSentiment(true)}}
+    if(pane==='all'){window.loadMacroReleases(manual);loadDifficulty(manual);loadCalendar(manual);if(manual){window.refreshHeadlines();window.loadSentiment(true)}}
     if(loading) return;
     loading=true;$('macro-refresh').disabled=true;
     try {
@@ -193,9 +192,9 @@
   $('macro-analyze').onclick=()=>analyze(pane);
   $('bubble-analyze').onclick=()=>analyze('bubble');
   window.openMacro=(focus='all')=>{
-    pane=focus;if(focus==='all'){loadDifficulty();loadCalendar();window.refreshHeadlines()}
+    pane=focus;if(focus==='all'){window.loadMacroReleases();loadDifficulty();loadCalendar();window.refreshHeadlines()}
     for(const el of document.querySelectorAll('[data-macro-pane]'))el.hidden=el.dataset.macroPane!==focus;
-    $('macro-heading').textContent=focus==='bottom'?'美股市场见底分析':focus==='bubble'?'当期指数':'美股宏观环境';
+    $('macro-heading').textContent=focus==='bottom'?'美股市场见底分析':focus==='bubble'?'当期指数':'最新宏观数据与要闻';
     $('macro-ai-heading').textContent=focus==='bottom'?'筑底证据 AI 解读':focus==='bubble'?'指数 AI 解读':'宏观 AI 解读';
     $('macro-analyze').textContent=focus==='bottom'?'AI 分析市场见底信号':'分析宏观环境';
     syncAnalyzeButton();

@@ -76,8 +76,14 @@
 <details><summary>评分方法</summary><p id="turns-method"></p></details><p><a class="text-button" href="/static/bottom-scenario-validation.html" target="_blank" rel="noreferrer">六类场景与下影评分对照 ↗</a>　<a class="text-button" href="/static/turn-warning-replay.html" target="_blank" rel="noreferrer">预警能提前多久？查看分期回测 ↗</a>　<a class="text-button" href="/static/turn-replay.html" target="_blank" rel="noreferrer">原趋势确认与大盘模型回测 ↗</a></p>
 <div class="ai-controls"><label>分析模式 <select id="turns-profile"><option value="routine">快速解读</option><option value="deep">深入分析</option></select></label><button class="button" id="turns-ai" disabled>AI 解读当前证据</button></div>
 <div id="turns-answer" aria-live="polite"></div></div></section>
-<section class="panel macro-panel" id="macro-section" data-view="macro-section" hidden><div class="panel-head"><h2 id="macro-heading">美股宏观环境</h2><button id="macro-refresh" class="text-button">刷新数据 ↻</button></div>
+<section class="panel macro-panel" id="macro-section" data-view="macro-section" hidden><div class="panel-head"><h2 id="macro-heading">最新宏观数据与要闻</h2><button id="macro-refresh" class="text-button">刷新数据 ↻</button></div>
 <div class="macro-body"><div id="macro-status" class="muted small" role="status">正在读取公开数据…</div>
+<section data-macro-pane="all" aria-labelledby="macro-releases-heading" class="macro-releases-section">
+<div class="rule-heading"><h3 id="macro-releases-heading">最新发布</h3><span id="macro-releases-status" class="muted small" role="status">正在核对发布日期与公布值…</span></div>
+<p class="muted small">按发布时间倒序排列 · 美东时间。前期原值是本次发布前已知的读数，前期修订值是本次发布后对同一期的更新；未取得的值显示为缺失。</p>
+<div id="macro-releases" aria-live="polite"></div>
+<p id="macro-releases-errors" class="muted small" role="status"></p>
+</section>
 <p data-macro-pane="all"><a href="#market-sentiment"><strong>市场情绪与波动 ↗</strong></a>　<span id="sentiment-summary" class="muted">正在比较大盘、科技和半导体的波动压力…</span></p>
 <section data-macro-pane="all" aria-labelledby="difficulty-title"><h3 id="difficulty-title">美股做多难度</h3>
 <p class="muted small" id="difficulty-date" role="status">正在读取最近收盘数据…</p>
@@ -85,8 +91,9 @@
 <details class="difficulty-method"><summary>评分与历史百分位怎么算？</summary>
 <p>以标普 500 为观察范围。SPY 从期初前一收盘起的最大收盘回撤占 40%，未站上 50 日均线的成分股平均占比占 35%，平均 VIX 占 25%。三项各自与历史相比，加权得到 0–100 分。分数越高，说明做多大盘时面对的回撤、个股弱势或波动压力越大。</p>
 <p>按美东自然周、月、季和年分别比较。如果当前是本月第 8 个交易日，每个历史月也只取前 8 个交易日。历史百分位按综合分重新排名，同分计一半。样本须有完整价格和至少九成交易日的广度、VIX 读数，广度缺报最多沿用一日。少于 10 个可比时期时暂不评级。</p></details></section>
-<div data-macro-pane="all"><h3 id="macro-sentiment">市场风险情绪</h3><p class="muted small">VIX 衡量标普 500 未来约 30 天的隐含波动率，高收益债利差反映信用风险溢价。分别与此前 252 个有效日值比较，第 80 百分位及以上标为偏高，第 20 百分位及以下标为偏低。</p>
+<div data-macro-pane="all"><details class="macro-background"><summary>利率与信用背景</summary><p class="muted small">债券市场的最新日度观测。波动率和恐慌指标集中在「市场情绪与波动」查看。</p>
 <div id="macro-cards"></div>
+</details>
 <a class="text-button" href="#macro-bubble" id="bubble-shortcut">查看 AI 泡沫指数 ↗</a>　<a class="text-button" href="#market-trend">市场趋势分析 ↗</a></div>
 <section data-macro-pane="bottom" hidden id="macro-bottom"><div id="bottom-reading" aria-live="polite">正在读取 SPY 日线与风险指标…</div></section>
 <section data-macro-pane="bubble" hidden id="macro-bubble" aria-labelledby="bubble-title"><div class="rule-heading"><h3 id="bubble-title">AI 泡沫指数</h3><a class="text-button" href="https://aibubblemonitor.com/methodology" target="_blank" rel="noreferrer">编制方法 ↗</a></div><div id="bubble-reading" aria-live="polite">正在读取指数…</div></section>
@@ -193,6 +200,7 @@
 <script src="/static/headlines.js?v=1.9.3" defer></script>
 <script src="/static/macro.js?v=1.12.0" defer></script>
 <script src="/static/sentiment.js" defer></script>
+<script src="/static/macro-releases.js" defer></script>
 <script src="/static/news.js?v=1.9.3" defer></script>
 <script src="/static/research.js" defer></script>
 <script src="/static/backtest.js" defer></script>

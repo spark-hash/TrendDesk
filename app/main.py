@@ -35,6 +35,7 @@ from .entry_score import entry_score
 from .point_score import candle_score, history_window, minute_score
 from .timeframes import SOURCES, derive
 from .release_calendar import ReleaseCalendar
+from .macro_releases import MacroReleases
 from .backtest import Backtests, STRATEGIES
 from .market import bar_end, bounds, calendar, completed, expected_last_close, now_utc, parse_time, ET, MINUTES
 
@@ -115,6 +116,7 @@ def create_app(store=None, run_worker=True):
     store = store or Store(DATA/'trenddesk.db')
     engine = Engine(store)
     release_calendar = ReleaseCalendar(store)
+    macro_releases = MacroReleases(store)
     studies = StudyFeed(engine)
     extended = ExtendedFeed(store)
     index_anchors = IndexAnchors(store)
@@ -204,6 +206,10 @@ def create_app(store=None, run_worker=True):
     def macro_calendar(refresh: bool=False):
         return release_calendar.read(refresh)
 
+    @app.get('/api/macro/releases')
+    def latest_macro_releases(refresh: bool=False):
+        return macro_releases.read(refresh)
+
     @app.get('/api/macro/sentiment')
     def market_sentiment(refresh: bool=False):
         return macro.sentiment.read(refresh)
@@ -287,6 +293,12 @@ def create_app(store=None, run_worker=True):
         environment=macro.read()
         context=background.market(environment,bubble_detail=focus=='bubble')
         if focus=='all':
+            releases=macro_releases.peek()
+            published=[r for r in releases['items'] if r['status'] in ('ready','partial') and not r['cached']]
+            if published:
+                context['latest_releases']={
+                    'method':'按公布事件比较实际值、发布前的前期原值与本次修订后的前期值；缺失项不推断。',
+                    'items':published,'checked':releases['checked']}
             difficulty=market_trend.difficulty()
             if not difficulty['stale'] and any(p['score'] is not None for p in difficulty['periods']):
                 context['做多环境难度（高分更难，百分位按同进度历史比较）']={
